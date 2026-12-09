@@ -157,7 +157,9 @@ class SpeakerSerializer extends AbstractSerializer
 ```
 
 - Each attribute is read with `get<Attribute>()`, `is<Attribute>()` or a getter served by `__call`.
-  A getter that throws, or an attribute with no getter, gives `null` and a log warning.
+  A getter that throws, or an attribute with no getter, logs a warning and hands `null` to the
+  attribute's type, which decides the empty value (`json_boolean` gives `false`, `json_float` and
+  `json_money` give `0.0`, `json_color` the default color, `json_null_email` `blank@blank.com`).
 - The types go through `libs\utils\JsonUtils`: `json_int`, `json_float`, `json_money[:precision]`,
   `json_boolean`, `json_string`, `json_string_array`, `json_url`, `json_color`,
   `json_obfuscated_email`, `json_null_email` and `datetime_epoch`.

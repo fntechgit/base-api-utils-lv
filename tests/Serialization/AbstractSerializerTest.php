@@ -168,6 +168,10 @@ final class AbstractSerializerTest extends TestCase
     public function testBuildMapping(): void
     {
         $this->assertSame('id:json_int', AbstractSerializer::buildMapping('id', AbstractSerializer::IntType));
+        $this->assertSame(
+            'email:json_null_email',
+            AbstractSerializer::buildMapping('email', AbstractSerializer::NullEmailType)
+        );
 
         $this->expectException(\InvalidArgumentException::class);
         AbstractSerializer::buildMapping('id', 'json_unknown');
@@ -179,5 +183,14 @@ final class AbstractSerializerTest extends TestCase
         $this->assertSame('name', AbstractSerializer::getCSVLabel("\u{00A0}Name\u{00A0}"));
         $this->assertSame('bold label', AbstractSerializer::getCSVLabel('<b>Bold</b> Label'));
         $this->assertSame('r&d', AbstractSerializer::getCSVLabel('R&amp;D'));
+        $this->assertSame('name', AbstractSerializer::getCSVLabel('Name&nbsp;'));
+    }
+
+    public function testCsvLabelKeepsMultibyteCharactersAtTheEnds(): void
+    {
+        // 'à' is C3 A0 and '°' is C2 B0: trimming bytes 0xC2 and 0xA0 one by one would split them
+        $this->assertSame('città', AbstractSerializer::getCSVLabel('Città'));
+        $this->assertSame('° grados', AbstractSerializer::getCSVLabel('° grados'));
+        $this->assertSame('šport', AbstractSerializer::getCSVLabel('šport'));
     }
 }

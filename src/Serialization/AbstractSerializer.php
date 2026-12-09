@@ -205,6 +205,7 @@ abstract class AbstractSerializer implements IModelSerializer
     const FloatType = 'json_float';
     const MoneyType = 'json_money';
     const ObfuscatedEmailType = 'json_obfuscated_email';
+    const NullEmailType = 'json_null_email';
     const UrlType = 'json_url';
     const ColorType = 'json_color';
     const JsonStringArray = 'json_string_array';
@@ -219,7 +220,8 @@ abstract class AbstractSerializer implements IModelSerializer
         self::UrlType,
         self::ColorType,
         self::JsonStringArray,
-        self::MoneyType
+        self::MoneyType,
+        self::NullEmailType,
     ];
 
     /**
@@ -475,7 +477,9 @@ abstract class AbstractSerializer implements IModelSerializer
      */
     public static function getCSVLabel(string $label): string
     {
-        $res = strip_tags(trim(html_entity_decode(strtolower(TextUtils::trim($label))), "\t\n\r\0\x0B\xC2\xA0"));
+        // TextUtils::trim, not trim(): trim's mask is a list of bytes, and "\xC2\xA0" in it
+        // splits characters such as 'à' (C3 A0) or '°' (C2 B0) at the ends of the label
+        $res = strip_tags(TextUtils::trim(html_entity_decode(strtolower(TextUtils::trim($label)))));
         return str_replace(",","\,", $res);
     }
 
