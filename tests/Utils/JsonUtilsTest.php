@@ -11,6 +11,7 @@ final class JsonUtilsTest extends TestCase
         return [
             'null'                          => [null, null],
             'empty'                         => ['', null],
+            'relative url "0"'              => ['0', '0'],
             'space in the path'             => ['https://cdn.example.com/pics/mi foto.jpg', 'https://cdn.example.com/pics/mi%20foto.jpg'],
             'accented letter'               => ['https://cdn.example.com/pics/José.png', 'https://cdn.example.com/pics/Jos%C3%A9.png'],
             'already encoded escape'        => ['https://cdn.example.com/pics/mi%20logo.png', 'https://cdn.example.com/pics/mi%20logo.png'],

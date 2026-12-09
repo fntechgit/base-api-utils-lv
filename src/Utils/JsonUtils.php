@@ -58,7 +58,7 @@ abstract class JsonUtils
      * @return string|null
      */
     public static function encodeUrl(?string $url):?string{
-        if(empty($url)) return null;
+        if($url === null || $url === '') return null;
         return preg_replace_callback(
             "/%(?![0-9A-Fa-f]{2})|[^A-Za-z0-9\-._~:\/?#\[\]@!$&'()*+,;=%]/",
             static fn(array $match): string => rawurlencode($match[0]),
