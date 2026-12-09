@@ -1,8 +1,8 @@
 # base-api-utils-lv
 
 Shared API utilities for the FN Laravel + Doctrine services (summit-api, openstackid). It is the PHP
-counterpart of `base-api-utils`: the query-string filters, ordering, pagination and small helpers
-that each service used to carry as its own copy.
+counterpart of `base-api-utils`: the query-string filters, ordering, pagination, model serializers
+and small helpers that each service used to carry as its own copy.
 
 ## Requirements
 
@@ -23,8 +23,9 @@ While only pre-releases exist, ask for one explicitly: `composer require fntechg
 
 Classes keep the namespace they had inside the services (`utils\`, `libs\utils\`,
 `models\exceptions\`, `Libs\ModelSerializers\`, `Libs\Utils\Doctrine\`), so existing `use`
-statements keep working.
-The classes that lived under the application namespace `App\` moved to `utils\`:
+statements keep working. `libs\oauth2\IBaseResourceServerContext` is new (see Serializers).
+The classes that lived under the application namespace `App\` moved to `utils\`, and
+`SerializerUtils` to `Libs\ModelSerializers\`:
 
 | Before | Now |
 |---|---|
@@ -37,6 +38,7 @@ The classes that lived under the application namespace `App\` moved to `utils\`:
 | `App\Http\Utils\Filters\SQL\SQLInstanceOfFilterMapping` | `utils\SQLInstanceOfFilterMapping` |
 | `App\Http\Utils\Filters\SQL\SQLNotInFilterMapping` | `utils\SQLNotInFilterMapping` |
 | `App\Http\Utils\PagingConstants` | `utils\PagingConstants` |
+| `App\ModelSerializers\SerializerUtils` | `Libs\ModelSerializers\SerializerUtils` |
 
 openstackid kept its own copies of some classes under other namespaces. They use the summit-api
 namespace now:
@@ -127,6 +129,57 @@ $this->app->singleton(ISerializerRegistry::class, fn() => SerializerRegistry::ge
 - `Libs\Utils\Doctrine\EscapingQuoteStrategy` is a Doctrine quote strategy that quotes the table,
   column, join column and join table names that are reserved keywords of the database platform
   (`'quote_strategy' => EscapingQuoteStrategy::class` in `config/doctrine.php`).
+
+## Serializers
+
+`Libs\ModelSerializers\AbstractSerializer` turns an entity into an array from static mappings
+`'Getter' => 'field:type'`. A serializer also gets the mappings, allowed fields, allowed relations
+and expand mappings of its parent serializers.
+
+```php
+class SpeakerSerializer extends AbstractSerializer
+{
+    protected static $array_mappings = [
+        'Id'        => 'id:json_int',
+        'FirstName' => 'first_name:json_string',
+        'CompanyId' => 'company_id:json_int',
+    ];
+
+    protected static $expand_mappings = [
+        'company' => [
+            'type'               => One2ManyExpandSerializer::class,
+            'original_attribute' => 'company_id',
+            'getter'             => 'getCompany',
+            'has'                => 'hasCompany',
+        ],
+    ];
+}
+```
+
+- Each attribute is read with `get<Attribute>()`, `is<Attribute>()` or a getter served by `__call`.
+  A getter that throws, or an attribute with no getter, logs a warning and hands `null` to the
+  attribute's type, which decides the empty value (`json_boolean` gives `false`, `json_float` and
+  `json_money` give `0.0`, `json_color` the default color, `json_null_email` `blank@blank.com`).
+- The types go through `libs\utils\JsonUtils`: `json_int`, `json_float`, `json_money[:precision]`,
+  `json_boolean`, `json_string`, `json_string_array`, `json_url`, `json_color`,
+  `json_obfuscated_email`, `json_null_email` and `datetime_epoch`.
+- `fields` keeps only the listed first-level fields. `expand` runs the expand mappings:
+  `One2ManyExpandSerializer` for one related entity, `Many2OneExpandSerializer` for a collection (an
+  array, a Doctrine or Laravel collection, or any `Traversable`). The nested `expand`, `fields` and
+  `relations` reach the related serializer without their prefix (`company.name` becomes `name`).
+- `Libs\ModelSerializers\SerializerUtils` reads the `expand`, `fields` and `relations` query
+  parameters of the current request.
+
+The application provides two pieces:
+
+- Its serializer registry, bound to `ISerializerRegistry` (see Pagination). The expand serializers
+  resolve it from the container.
+- Its resource server context. Serializers receive it in the constructor, typed as
+  `libs\oauth2\IBaseResourceServerContext`, which the context interface of the application extends:
+
+```php
+interface IResourceServerContext extends \libs\oauth2\IBaseResourceServerContext { /* ... */ }
+```
 
 ## Tests
 
