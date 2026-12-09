@@ -114,5 +114,6 @@ every pull request.
 ## Releases
 
 Push a tag `vX.Y.Z` (or a pre-release such as `vX.Y.Z-beta.N`) that points to a commit on `main`.
-The Release workflow runs the tests and publishes the GitHub release with generated notes; a tag
-with a suffix is published as a pre-release.
+The Release workflow runs the tests and publishes the GitHub release with the patch record of
+`.github/RELEASE_NOTES_TEMPLATE.md` followed by the generated notes; a tag with a suffix is
+published as a pre-release. Fill in the patch record by editing the release.

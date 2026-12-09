@@ -48,4 +48,7 @@ jobs:
           case "$GITHUB_REF_NAME" in
             *-*) prerelease="--prerelease" ;;
           esac
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes $prerelease
+          sed "s/vX\.Y\.Z/${GITHUB_REF_NAME}/g" .github/RELEASE_NOTES_TEMPLATE.md > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" \
+            --verify-tag --generate-notes \
+            --notes-file "$RUNNER_TEMP/notes.md" $prerelease
