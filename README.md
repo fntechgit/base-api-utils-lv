@@ -12,14 +12,6 @@ service used to carry as its own copy.
 
 ## Installation
 
-The repository is private, so add it as a VCS repository before requiring the package:
-
-```json
-"repositories": [
-    { "type": "vcs", "url": "https://github.com/fntechgit/base-api-utils-lv" }
-]
-```
-
 ```bash
 composer require fntechgit/base-api-utils-lv
 ```
