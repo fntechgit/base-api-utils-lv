@@ -1,14 +1,15 @@
 # base-api-utils-lv
 
 Shared API utilities for the FN Laravel + Doctrine services (summit-api, openstackid). It is the PHP
-counterpart of `base-api-utils`: the query-string filters, ordering and pagination code that each
-service used to carry as its own copy.
+counterpart of `base-api-utils`: the query-string filters, ordering, pagination and small helpers
+that each service used to carry as its own copy.
 
 ## Requirements
 
 - PHP ^8.3
 - Laravel 12 or 13 (`illuminate/support`, `illuminate/http`, `illuminate/validation`)
 - `doctrine/orm` ^3.3
+- `ezyang/htmlpurifier` ^4.17
 
 ## Installation
 
@@ -21,7 +22,8 @@ While only pre-releases exist, ask for one explicitly: `composer require fntechg
 ## Namespaces
 
 Classes keep the namespace they had inside the services (`utils\`, `libs\utils\`,
-`models\exceptions\`, `Libs\ModelSerializers\`), so existing `use` statements keep working.
+`models\exceptions\`, `Libs\ModelSerializers\`, `Libs\Utils\Doctrine\`), so existing `use`
+statements keep working.
 The classes that lived under the application namespace `App\` moved to `utils\`:
 
 | Before | Now |
@@ -35,6 +37,16 @@ The classes that lived under the application namespace `App\` moved to `utils\`:
 | `App\Http\Utils\Filters\SQL\SQLInstanceOfFilterMapping` | `utils\SQLInstanceOfFilterMapping` |
 | `App\Http\Utils\Filters\SQL\SQLNotInFilterMapping` | `utils\SQLNotInFilterMapping` |
 | `App\Http\Utils\PagingConstants` | `utils\PagingConstants` |
+
+openstackid kept its own copies of some classes under other namespaces. They use the summit-api
+namespace now:
+
+| openstackid | Now |
+|---|---|
+| `App\libs\Utils\TextUtils` | `libs\utils\TextUtils` |
+| `Utils\JsonUtils` | `libs\utils\JsonUtils` |
+| `App\Http\Utils\HTMLCleaner` | `libs\utils\HTMLCleaner` |
+| `App\libs\Utils\Doctrine\EscapingQuoteStrategy` | `Libs\Utils\Doctrine\EscapingQuoteStrategy` |
 
 ## Filters
 
@@ -99,6 +111,22 @@ interface IEntity extends \Libs\ModelSerializers\IModelSerializable { /* ... */ 
 // its registry implements ISerializerRegistry and is bound in a service provider
 $this->app->singleton(ISerializerRegistry::class, fn() => SerializerRegistry::getInstance());
 ```
+
+## Utils
+
+- `libs\utils\TextUtils::trim()` also removes the Unicode separators and control characters (no-break
+  space, zero-width space) at both ends of a valid UTF-8 string, which PHP's `trim()` keeps.
+  `isUnicode()` tells whether a string is valid UTF-8 with a non-ASCII character.
+- `libs\utils\JsonUtils` converts values for JSON responses (`toJsonInt`, `toJsonFloat`, `toJsonMoney`,
+  `toObfuscatedEmail`, ...). `encodeUrl()` percent-encodes only what cannot appear in a URL (spaces,
+  non-ASCII, quotes, a `%` that does not start an escape) and keeps existing `%XX` escapes, the query
+  string and the fragment, so `mi foto.jpg` becomes `mi%20foto.jpg` and an encoded URL is unchanged.
+- `libs\utils\HTMLCleaner::cleanData($data, $fields)` runs HTML Purifier on the listed fields: scripts
+  and event handlers are removed, `text-align` is the only CSS property kept, and links get
+  `target="_blank" rel="noreferrer noopener"`.
+- `Libs\Utils\Doctrine\EscapingQuoteStrategy` is a Doctrine quote strategy that quotes the table,
+  column, join column and join table names that are reserved keywords of the database platform
+  (`'quote_strategy' => EscapingQuoteStrategy::class` in `config/doctrine.php`).
 
 ## Tests
 
