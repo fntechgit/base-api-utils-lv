@@ -51,6 +51,7 @@ final class PackageSurfaceTest extends TestCase
             // utils
             'libs\utils\TextUtils',
             'libs\utils\JsonUtils',
+            'libs\utils\HTMLCleaner',
         ];
 
         return array_combine($names, array_map(static fn(string $name) => [$name], $names));

@@ -9,6 +9,7 @@ that each service used to carry as its own copy.
 - PHP ^8.3
 - Laravel 12 or 13 (`illuminate/support`, `illuminate/http`, `illuminate/validation`)
 - `doctrine/orm` ^3.3
+- `ezyang/htmlpurifier` ^4.17
 
 ## Installation
 
@@ -43,6 +44,7 @@ namespace now:
 |---|---|
 | `App\libs\Utils\TextUtils` | `libs\utils\TextUtils` |
 | `Utils\JsonUtils` | `libs\utils\JsonUtils` |
+| `App\Http\Utils\HTMLCleaner` | `libs\utils\HTMLCleaner` |
 
 ## Filters
 
@@ -117,6 +119,9 @@ $this->app->singleton(ISerializerRegistry::class, fn() => SerializerRegistry::ge
   `toObfuscatedEmail`, ...). `encodeUrl()` percent-encodes only what cannot appear in a URL (spaces,
   non-ASCII, quotes, a `%` that does not start an escape) and keeps existing `%XX` escapes, the query
   string and the fragment, so `mi foto.jpg` becomes `mi%20foto.jpg` and an encoded URL is unchanged.
+- `libs\utils\HTMLCleaner::cleanData($data, $fields)` runs HTML Purifier on the listed fields: scripts
+  and event handlers are removed, `text-align` is the only CSS property kept, and links get
+  `target="_blank" rel="noreferrer noopener"`.
 
 ## Tests
 
