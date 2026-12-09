@@ -59,6 +59,7 @@ final class PackageSurfaceTest extends TestCase
             'Libs\ModelSerializers\IExpandSerializer',
             'Libs\ModelSerializers\One2ManyExpandSerializer',
             'Libs\ModelSerializers\Many2OneExpandSerializer',
+            'Libs\ModelSerializers\SerializerUtils',
         ];
 
         return array_combine($names, array_map(static fn(string $name) => [$name], $names));

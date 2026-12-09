@@ -24,7 +24,8 @@ While only pre-releases exist, ask for one explicitly: `composer require fntechg
 Classes keep the namespace they had inside the services (`utils\`, `libs\utils\`,
 `models\exceptions\`, `Libs\ModelSerializers\`, `Libs\Utils\Doctrine\`), so existing `use`
 statements keep working. `libs\oauth2\IBaseResourceServerContext` is new (see Serializers).
-The classes that lived under the application namespace `App\` moved to `utils\`:
+The classes that lived under the application namespace `App\` moved to `utils\`, and
+`SerializerUtils` to `Libs\ModelSerializers\`:
 
 | Before | Now |
 |---|---|
@@ -37,6 +38,7 @@ The classes that lived under the application namespace `App\` moved to `utils\`:
 | `App\Http\Utils\Filters\SQL\SQLInstanceOfFilterMapping` | `utils\SQLInstanceOfFilterMapping` |
 | `App\Http\Utils\Filters\SQL\SQLNotInFilterMapping` | `utils\SQLNotInFilterMapping` |
 | `App\Http\Utils\PagingConstants` | `utils\PagingConstants` |
+| `App\ModelSerializers\SerializerUtils` | `Libs\ModelSerializers\SerializerUtils` |
 
 openstackid kept its own copies of some classes under other namespaces. They use the summit-api
 namespace now:
@@ -163,6 +165,8 @@ class SpeakerSerializer extends AbstractSerializer
   `One2ManyExpandSerializer` for one related entity, `Many2OneExpandSerializer` for a collection (an
   array, a Doctrine or Laravel collection, or any `Traversable`). The nested `expand`, `fields` and
   `relations` reach the related serializer without their prefix (`company.name` becomes `name`).
+- `Libs\ModelSerializers\SerializerUtils` reads the `expand`, `fields` and `relations` query
+  parameters of the current request.
 
 The application provides two pieces:
 
