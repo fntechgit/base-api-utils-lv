@@ -53,6 +53,12 @@ final class PackageSurfaceTest extends TestCase
             'libs\utils\JsonUtils',
             'libs\utils\HTMLCleaner',
             'Libs\Utils\Doctrine\EscapingQuoteStrategy',
+            // serializers
+            'libs\oauth2\IBaseResourceServerContext',
+            'Libs\ModelSerializers\AbstractSerializer',
+            'Libs\ModelSerializers\IExpandSerializer',
+            'Libs\ModelSerializers\One2ManyExpandSerializer',
+            'Libs\ModelSerializers\Many2OneExpandSerializer',
         ];
 
         return array_combine($names, array_map(static fn(string $name) => [$name], $names));
