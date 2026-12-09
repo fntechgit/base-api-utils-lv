@@ -48,6 +48,8 @@ final class PackageSurfaceTest extends TestCase
             'Libs\ModelSerializers\IModelSerializable',
             'Libs\ModelSerializers\IModelSerializer',
             'Libs\ModelSerializers\ISerializerRegistry',
+            // utils
+            'libs\utils\TextUtils',
         ];
 
         return array_combine($names, array_map(static fn(string $name) => [$name], $names));

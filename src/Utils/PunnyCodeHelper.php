@@ -11,46 +11,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  **/
+use libs\utils\TextUtils;
+
 /**
  * Class PunnyCodeHelper
  * @package utils
  */
 final class PunnyCodeHelper
 {
-    /**
-     * SHORTCUT: copy of libs\utils\TextUtils::isUnicode / ::trim, which are not in this package yet.
-     * Replace both private methods with TextUtils::trim once TextUtils is moved here.
-     */
-    private static function isUnicode(string $str): bool
-    {
-        if ($str === '') return false;
-
-        // 1) Check valid UTF-8 (so using /u will be safe)
-        $isUtf8 = function_exists('mb_check_encoding')
-            ? mb_check_encoding($str, 'UTF-8')
-            : (bool) @preg_match('//u', $str); // @ suppresses warning on invalid UTF-8
-
-        if (!$isUtf8) return false;
-
-        // 2) Contains any non-ASCII?
-        return (bool) preg_match('/[^\x00-\x7F]/', $str);
-    }
-
-    /**
-     * Trims Unicode separators and control chars when UTF-8; falls back to ASCII trim otherwise.
-     */
-    private static function trim(string $str): string
-    {
-        if ($str === '') return $str;
-
-        if (self::isUnicode($str)) {
-            // \pZ = separators, \pC = other controls; /u = Unicode mode
-            return (string) preg_replace('/^[\pZ\pC]+|[\pZ\pC]+$/u', '', $str);
-        }
-
-        return trim($str);
-    }
-
     /**
      * @param string|null $email
      * @return string|null
@@ -59,7 +27,7 @@ final class PunnyCodeHelper
         if(empty($email)) return null;
         $email_parts = explode('@', $email);
         if(count($email_parts) !== 2) return $email;
-        return strtolower(self::trim($email_parts[0])).'@'.strtolower(self::trim(idn_to_ascii($email_parts[1])));
+        return strtolower(TextUtils::trim($email_parts[0])).'@'.strtolower(TextUtils::trim(idn_to_ascii($email_parts[1])));
     }
 
     /**
@@ -70,6 +38,6 @@ final class PunnyCodeHelper
         if(empty($email)) return null;
         $email_parts = explode('@', $email);
         if(count($email_parts) !== 2) return $email;
-        return strtolower(self::trim($email_parts[0])).'@'.strtolower(self::trim(idn_to_utf8($email_parts[1])));
+        return strtolower(TextUtils::trim($email_parts[0])).'@'.strtolower(TextUtils::trim(idn_to_utf8($email_parts[1])));
     }
 }

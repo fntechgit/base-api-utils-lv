@@ -1,8 +1,8 @@
 # base-api-utils-lv
 
 Shared API utilities for the FN Laravel + Doctrine services (summit-api, openstackid). It is the PHP
-counterpart of `base-api-utils`: the query-string filters, ordering and pagination code that each
-service used to carry as its own copy.
+counterpart of `base-api-utils`: the query-string filters, ordering, pagination and small helpers
+that each service used to carry as its own copy.
 
 ## Requirements
 
@@ -35,6 +35,13 @@ The classes that lived under the application namespace `App\` moved to `utils\`:
 | `App\Http\Utils\Filters\SQL\SQLInstanceOfFilterMapping` | `utils\SQLInstanceOfFilterMapping` |
 | `App\Http\Utils\Filters\SQL\SQLNotInFilterMapping` | `utils\SQLNotInFilterMapping` |
 | `App\Http\Utils\PagingConstants` | `utils\PagingConstants` |
+
+openstackid kept its own copies of some classes under other namespaces. They use the summit-api
+namespace now:
+
+| openstackid | Now |
+|---|---|
+| `App\libs\Utils\TextUtils` | `libs\utils\TextUtils` |
 
 ## Filters
 
@@ -99,6 +106,12 @@ interface IEntity extends \Libs\ModelSerializers\IModelSerializable { /* ... */ 
 // its registry implements ISerializerRegistry and is bound in a service provider
 $this->app->singleton(ISerializerRegistry::class, fn() => SerializerRegistry::getInstance());
 ```
+
+## Utils
+
+- `libs\utils\TextUtils::trim()` also removes the Unicode separators and control characters (no-break
+  space, zero-width space) at both ends of a valid UTF-8 string, which PHP's `trim()` keeps.
+  `isUnicode()` tells whether a string is valid UTF-8 with a non-ASCII character.
 
 ## Tests
 
