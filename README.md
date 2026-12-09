@@ -16,6 +16,8 @@ service used to carry as its own copy.
 composer require fntechgit/base-api-utils-lv
 ```
 
+While only pre-releases exist, ask for one explicitly: `composer require fntechgit/base-api-utils-lv:^1.0@beta`.
+
 ## Namespaces
 
 Classes keep the namespace they had inside the services (`utils\`, `libs\utils\`,
@@ -106,4 +108,10 @@ vendor/bin/phpunit
 ```
 
 The suite needs the `pdo_sqlite` extension: it runs the generated DQL against an in-memory SQLite
-database.
+database. The Tests workflow runs it against Laravel 12 and 13 on every pull request and push to main.
+
+## Releases
+
+Push a tag `vX.Y.Z` (or a pre-release such as `vX.Y.Z-beta.N`) that points to a commit on `main`.
+The Release workflow runs the tests and publishes the GitHub release with generated notes; a tag
+with a suffix is published as a pre-release.
