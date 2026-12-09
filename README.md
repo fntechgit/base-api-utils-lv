@@ -34,6 +34,11 @@ The classes that lived under the application namespace `App\` moved to `utils\`:
 | `App\Http\Utils\Filters\FiltersParams` | `utils\FiltersParams` |
 | `App\Http\Utils\Filters\IQueryApplyable` | `utils\IQueryApplyable` |
 | `App\libs\Utils\PunnyCodeHelper` | `utils\PunnyCodeHelper` |
+| `App\Http\Utils\Filters\DoctrineInFilterMapping` | `utils\DoctrineInFilterMapping` |
+| `App\Http\Utils\Filters\DoctrineNotInFilterMapping` | `utils\DoctrineNotInFilterMapping` |
+| `App\Http\Utils\Filters\SQL\SQLInFilterMapping` | `utils\SQLInFilterMapping` |
+| `App\Http\Utils\Filters\SQL\SQLInstanceOfFilterMapping` | `utils\SQLInstanceOfFilterMapping` |
+| `App\Http\Utils\Filters\SQL\SQLNotInFilterMapping` | `utils\SQLNotInFilterMapping` |
 
 ## Filters
 
@@ -56,6 +61,21 @@ $filter->apply2Query($query, [
   (`utils\FilterParserException` extends it).
 - Filter values are decoded with `rawurldecode`, so a literal `+` is kept (`john+doe@x.com`).
 - `to_boolean()` is defined only when the application has not defined it.
+
+## Filter mappings
+
+Mapping classes for the fields that need more than a column name:
+
+| Class | Use |
+|---|---|
+| `DoctrineFilterMapping` | custom DQL condition with `:operator` / `:value` |
+| `DoctrineJoinFilterMapping`, `DoctrineLeftJoinFilterMapping` | condition on a joined association |
+| `DoctrineCollectionFieldsFilterMapping` | conditions on the fields of a joined collection |
+| `DoctrineSwitchFilterMapping` + `DoctrineCaseFilterMapping` | a fixed condition per filter value |
+| `DoctrineInFilterMapping`, `DoctrineNotInFilterMapping` | `IN` / `NOT IN` |
+| `DoctrineHavingFilterMapping` | `GROUP BY` + `HAVING` |
+| `DoctrineInstanceOfFilterMapping` | `INSTANCE OF` |
+| `SQLInFilterMapping`, `SQLNotInFilterMapping`, `SQLInstanceOfFilterMapping` | raw SQL variants |
 
 ## Tests
 

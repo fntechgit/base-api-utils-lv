@@ -21,6 +21,20 @@ final class PackageSurfaceTest extends TestCase
             'utils\IQueryApplyable',
             'utils\PunnyCodeHelper',
             'models\exceptions\ValidationException',
+            // filter mappings
+            'utils\DoctrineCaseFilterMapping',
+            'utils\DoctrineCollectionFieldsFilterMapping',
+            'utils\DoctrineFilterMapping',
+            'utils\DoctrineHavingFilterMapping',
+            'utils\DoctrineInFilterMapping',
+            'utils\DoctrineInstanceOfFilterMapping',
+            'utils\DoctrineJoinFilterMapping',
+            'utils\DoctrineLeftJoinFilterMapping',
+            'utils\DoctrineNotInFilterMapping',
+            'utils\DoctrineSwitchFilterMapping',
+            'utils\SQLInFilterMapping',
+            'utils\SQLInstanceOfFilterMapping',
+            'utils\SQLNotInFilterMapping',
         ];
 
         return array_combine($names, array_map(static fn(string $name) => [$name], $names));
