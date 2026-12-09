@@ -108,7 +108,8 @@ vendor/bin/phpunit
 ```
 
 The suite needs the `pdo_sqlite` extension: it runs the generated DQL against an in-memory SQLite
-database. The Tests workflow runs it against Laravel 12 and 13 on every pull request and push to main.
+database. The Tests workflow runs it against Laravel 12 and 13 on every push to a branch and on
+every pull request.
 
 ## Releases
 
