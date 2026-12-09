@@ -1,0 +1,68 @@
+# base-api-utils-lv
+
+Shared API utilities for the FN Laravel + Doctrine services (summit-api, openstackid). It is the PHP
+counterpart of `base-api-utils`: the query-string filters code that each
+service used to carry as its own copy.
+
+## Requirements
+
+- PHP ^8.3
+- Laravel 12 or 13 (`illuminate/support`, `illuminate/http`, `illuminate/validation`)
+- `doctrine/orm` ^3.3
+
+## Installation
+
+The repository is private, so add it as a VCS repository before requiring the package:
+
+```json
+"repositories": [
+    { "type": "vcs", "url": "https://github.com/fntechgit/base-api-utils-lv" }
+]
+```
+
+```bash
+composer require fntechgit/base-api-utils-lv
+```
+
+## Namespaces
+
+Classes keep the namespace they had inside the services (`utils\`, `models\exceptions\`), so existing `use` statements keep working.
+The classes that lived under the application namespace `App\` moved to `utils\`:
+
+| Before | Now |
+|---|---|
+| `App\Http\Utils\Filters\FiltersParams` | `utils\FiltersParams` |
+| `App\Http\Utils\Filters\IQueryApplyable` | `utils\IQueryApplyable` |
+| `App\libs\Utils\PunnyCodeHelper` | `utils\PunnyCodeHelper` |
+
+## Filters
+
+`utils\FilterParser` turns the `filter` query parameter into a `utils\Filter`, which is applied to a
+Doctrine `QueryBuilder` (`apply2Query`) or rendered as raw SQL (`toRawSQL`).
+
+```php
+$filter = FilterParser::parse(FiltersParams::getFilterParam(), [
+    'email'   => ['==', '=@'],
+    'created' => ['>=', '<=', '[]'],
+]);
+
+$filter->apply2Query($query, [
+    'email'   => Filter::buildEmailField('e.email'),
+    'created' => Filter::buildDateTimeEpochField('e.created'),
+]);
+```
+
+- Parse and validation errors are `models\exceptions\ValidationException`
+  (`utils\FilterParserException` extends it).
+- Filter values are decoded with `rawurldecode`, so a literal `+` is kept (`john+doe@x.com`).
+- `to_boolean()` is defined only when the application has not defined it.
+
+## Tests
+
+```bash
+composer install
+vendor/bin/phpunit
+```
+
+The suite needs the `pdo_sqlite` extension: it runs the generated DQL against an in-memory SQLite
+database.

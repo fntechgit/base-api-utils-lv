@@ -1,0 +1,37 @@
+{
+    "name": "fntechgit/base-api-utils-lv",
+    "description": "Shared API utilities (filters, ordering, pagination) for FN Laravel + Doctrine services",
+    "type": "library",
+    "license": "Apache-2.0",
+    "require": {
+        "php": "^8.3",
+        "doctrine/orm": "^3.3",
+        "illuminate/http": "^12.0|^13.0",
+        "illuminate/support": "^12.0|^13.0",
+        "illuminate/validation": "^12.0|^13.0",
+        "symfony/polyfill-intl-idn": "^1.27"
+    },
+    "require-dev": {
+        "ext-pdo_sqlite": "*",
+        "orchestra/testbench": "^10.0|^11.0",
+        "phpunit/phpunit": "^11.5|^12.0",
+        "symfony/cache": "^7.0"
+    },
+    "autoload": {
+        "classmap": [
+            "src/"
+        ],
+        "files": [
+            "src/helpers.php"
+        ]
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "stable"
+}
