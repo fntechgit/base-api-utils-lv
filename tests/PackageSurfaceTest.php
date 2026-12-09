@@ -35,6 +35,11 @@ final class PackageSurfaceTest extends TestCase
             'utils\SQLInFilterMapping',
             'utils\SQLInstanceOfFilterMapping',
             'utils\SQLNotInFilterMapping',
+            // ordering
+            'utils\Order',
+            'utils\OrderElement',
+            'utils\OrderParser',
+            'utils\OrderParserException',
         ];
 
         return array_combine($names, array_map(static fn(string $name) => [$name], $names));

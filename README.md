@@ -1,7 +1,7 @@
 # base-api-utils-lv
 
 Shared API utilities for the FN Laravel + Doctrine services (summit-api, openstackid). It is the PHP
-counterpart of `base-api-utils`: the query-string filters code that each
+counterpart of `base-api-utils`: the query-string filters and ordering code that each
 service used to carry as its own copy.
 
 ## Requirements
@@ -76,6 +76,16 @@ Mapping classes for the fields that need more than a column name:
 | `DoctrineHavingFilterMapping` | `GROUP BY` + `HAVING` |
 | `DoctrineInstanceOfFilterMapping` | `INSTANCE OF` |
 | `SQLInFilterMapping`, `SQLNotInFilterMapping`, `SQLInstanceOfFilterMapping` | raw SQL variants |
+
+## Ordering
+
+```php
+$order = OrderParser::parse('+last_name,-id', ['last_name', 'id']);
+$order->apply2Query($query, ['last_name' => 'e.last_name', 'id' => 'e.id']);
+```
+
+- A field that is not allowed raises `utils\OrderParserException` (a `ValidationException`).
+- Mappings with `CASE WHEN`, `COALESCE` or `COUNT(` are ordered through a hidden select.
 
 ## Tests
 
