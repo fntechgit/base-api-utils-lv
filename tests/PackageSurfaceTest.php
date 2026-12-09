@@ -40,6 +40,14 @@ final class PackageSurfaceTest extends TestCase
             'utils\OrderElement',
             'utils\OrderParser',
             'utils\OrderParserException',
+            // pagination
+            'utils\PagingConstants',
+            'utils\PagingInfo',
+            'utils\PagingResponse',
+            'libs\utils\PaginationValidationRules',
+            'Libs\ModelSerializers\IModelSerializable',
+            'Libs\ModelSerializers\IModelSerializer',
+            'Libs\ModelSerializers\ISerializerRegistry',
         ];
 
         return array_combine($names, array_map(static fn(string $name) => [$name], $names));

@@ -1,7 +1,7 @@
 # base-api-utils-lv
 
 Shared API utilities for the FN Laravel + Doctrine services (summit-api, openstackid). It is the PHP
-counterpart of `base-api-utils`: the query-string filters and ordering code that each
+counterpart of `base-api-utils`: the query-string filters, ordering and pagination code that each
 service used to carry as its own copy.
 
 ## Requirements
@@ -26,7 +26,8 @@ composer require fntechgit/base-api-utils-lv
 
 ## Namespaces
 
-Classes keep the namespace they had inside the services (`utils\`, `models\exceptions\`), so existing `use` statements keep working.
+Classes keep the namespace they had inside the services (`utils\`, `libs\utils\`,
+`models\exceptions\`, `Libs\ModelSerializers\`), so existing `use` statements keep working.
 The classes that lived under the application namespace `App\` moved to `utils\`:
 
 | Before | Now |
@@ -39,6 +40,7 @@ The classes that lived under the application namespace `App\` moved to `utils\`:
 | `App\Http\Utils\Filters\SQL\SQLInFilterMapping` | `utils\SQLInFilterMapping` |
 | `App\Http\Utils\Filters\SQL\SQLInstanceOfFilterMapping` | `utils\SQLInstanceOfFilterMapping` |
 | `App\Http\Utils\Filters\SQL\SQLNotInFilterMapping` | `utils\SQLNotInFilterMapping` |
+| `App\Http\Utils\PagingConstants` | `utils\PagingConstants` |
 
 ## Filters
 
@@ -86,6 +88,23 @@ $order->apply2Query($query, ['last_name' => 'e.last_name', 'id' => 'e.id']);
 
 - A field that is not allowed raises `utils\OrderParserException` (a `ValidationException`).
 - Mappings with `CASE WHEN`, `COALESCE` or `COUNT(` are ordered through a hidden select.
+
+## Pagination
+
+`utils\PagingInfo` (page, page size, offset), `utils\PagingResponse` (a page of results),
+`libs\utils\PaginationValidationRules` and `utils\PagingConstants`.
+
+`PagingResponse::toArray()` serializes the items that implement
+`Libs\ModelSerializers\IModelSerializable` through the serializer registry of the application.
+The application provides both pieces:
+
+```php
+// the entity interface of the application extends the marker
+interface IEntity extends \Libs\ModelSerializers\IModelSerializable { /* ... */ }
+
+// its registry implements ISerializerRegistry and is bound in a service provider
+$this->app->singleton(ISerializerRegistry::class, fn() => SerializerRegistry::getInstance());
+```
 
 ## Tests
 
