@@ -1,0 +1,44 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  phpunit:
+    name: PHPUnit (Laravel ${{ matrix.laravel }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - laravel: "12"
+            testbench: "^10.0"
+          - laravel: "13"
+            testbench: "^11.0"
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: pdo_sqlite
+          coverage: none
+
+      - name: Install dependencies
+        run: composer update --with "orchestra/testbench:${{ matrix.testbench }}" --no-interaction --no-progress --prefer-dist
+
+      - name: Installed Laravel must be ${{ matrix.laravel }}
+        run: |
+          composer show laravel/framework | grep -E "^versions : \* v${{ matrix.laravel }}\."
+
+      - name: Run tests
+        run: vendor/bin/phpunit
