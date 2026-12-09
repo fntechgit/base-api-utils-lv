@@ -22,7 +22,8 @@ While only pre-releases exist, ask for one explicitly: `composer require fntechg
 ## Namespaces
 
 Classes keep the namespace they had inside the services (`utils\`, `libs\utils\`,
-`models\exceptions\`, `Libs\ModelSerializers\`), so existing `use` statements keep working.
+`models\exceptions\`, `Libs\ModelSerializers\`, `Libs\Utils\Doctrine\`), so existing `use`
+statements keep working.
 The classes that lived under the application namespace `App\` moved to `utils\`:
 
 | Before | Now |
@@ -45,6 +46,7 @@ namespace now:
 | `App\libs\Utils\TextUtils` | `libs\utils\TextUtils` |
 | `Utils\JsonUtils` | `libs\utils\JsonUtils` |
 | `App\Http\Utils\HTMLCleaner` | `libs\utils\HTMLCleaner` |
+| `App\libs\Utils\Doctrine\EscapingQuoteStrategy` | `Libs\Utils\Doctrine\EscapingQuoteStrategy` |
 
 ## Filters
 
@@ -122,6 +124,9 @@ $this->app->singleton(ISerializerRegistry::class, fn() => SerializerRegistry::ge
 - `libs\utils\HTMLCleaner::cleanData($data, $fields)` runs HTML Purifier on the listed fields: scripts
   and event handlers are removed, `text-align` is the only CSS property kept, and links get
   `target="_blank" rel="noreferrer noopener"`.
+- `Libs\Utils\Doctrine\EscapingQuoteStrategy` is a Doctrine quote strategy that quotes the table,
+  column, join column and join table names that are reserved keywords of the database platform
+  (`'quote_strategy' => EscapingQuoteStrategy::class` in `config/doctrine.php`).
 
 ## Tests
 

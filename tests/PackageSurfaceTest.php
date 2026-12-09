@@ -52,6 +52,7 @@ final class PackageSurfaceTest extends TestCase
             'libs\utils\TextUtils',
             'libs\utils\JsonUtils',
             'libs\utils\HTMLCleaner',
+            'Libs\Utils\Doctrine\EscapingQuoteStrategy',
         ];
 
         return array_combine($names, array_map(static fn(string $name) => [$name], $names));
