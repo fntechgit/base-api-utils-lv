@@ -2,8 +2,11 @@
 
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\SyntaxErrorException;
+use Doctrine\DBAL\Platforms\OraclePlatform;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManager;
+use Doctrine\ORM\Mapping\ClassMetadata;
 use Doctrine\ORM\Mapping\QuoteStrategy;
 use Doctrine\ORM\ORMSetup;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -14,7 +17,7 @@ use Tests\TestCase;
 
 /**
  * The fixtures in tests/QuoteFixtures use reserved SQL keywords as table, column, join column and join
- * table names (order, group, index, select).
+ * table names (order, group, limit, index, select).
  */
 final class EscapingQuoteStrategyTest extends TestCase
 {
@@ -48,6 +51,7 @@ final class EscapingQuoteStrategyTest extends TestCase
             ->from(Order::class, 'o')
             ->join('o.watchers', 'w')
             ->where('o.group = :group')
+            ->andWhere('o.quantity = 1')
             ->setParameter('group', 'g1')
             ->getQuery()
             ->getResult();
@@ -59,6 +63,7 @@ final class EscapingQuoteStrategyTest extends TestCase
 
         $this->assertCount(1, $found);
         $this->assertSame('g1', $found[0]->getGroup());
+        $this->assertSame(1, $found[0]->getQuantity());
         $this->assertSame('Alice', $found[0]->getCustomer()->getName());
         $this->assertSame('Bob', $found[0]->getWatchers()->first()->getName());
     }
@@ -80,22 +85,59 @@ final class EscapingQuoteStrategyTest extends TestCase
 
         $this->assertSame('"order"', $strategy->getTableName($order, $platform));
         $this->assertSame('"group"', $strategy->getColumnName('group', $order, $platform));
+        $this->assertSame('"limit"', $strategy->getColumnName('quantity', $order, $platform));
         $this->assertSame('name', $strategy->getColumnName('name', $order, $platform));
         $this->assertSame('"index"', $strategy->getJoinColumnName($order->getAssociationMapping('customer')->joinColumns[0], $order, $platform));
         $this->assertSame('"select"', $strategy->getJoinTableName($order->getAssociationMapping('watchers'), $order, $platform));
         $this->assertSame('customer', $strategy->getTableName($em->getClassMetadata(Customer::class), $platform));
     }
 
-    public function testColumnAliasIsAPlainIdentifier(): void
+    public function testTableNamesKeepTheirSchema(): void
     {
         $strategy = new EscapingQuoteStrategy();
         $platform = new SQLitePlatform();
 
-        $this->assertSame('name_3', $strategy->getColumnAlias('name', 3, $platform));
-        $this->assertSame('firstname_1', $strategy->getColumnAlias('first-name', 1, $platform));
+        $plain = new ClassMetadata(Customer::class);
+        $plain->setPrimaryTable(['name' => 'invoice', 'schema' => 'app']);
+        $reserved = new ClassMetadata(Customer::class);
+        $reserved->setPrimaryTable(['name' => 'order', 'schema' => 'audit']);
+        $quoted = new ClassMetadata(Customer::class);
+        $quoted->setPrimaryTable(['name' => '`Invoice`', 'schema' => 'app']);
 
-        $alias = $strategy->getColumnAlias(str_repeat('a', 100), 7, $platform);
-        $this->assertSame($platform->getMaxIdentifierLength(), strlen($alias));
+        $this->assertSame('app.invoice', $strategy->getTableName($plain, $platform));
+        $this->assertSame('audit."order"', $strategy->getTableName($reserved, $platform));
+        $this->assertSame('"app"."Invoice"', $strategy->getTableName($quoted, $platform));
+        $this->assertSame(
+            'audit."select"',
+            $strategy->getJoinTableName(['joinTable' => ['name' => 'select', 'schema' => 'audit']], $plain, $platform)
+        );
+    }
+
+    public function testSequenceNames(): void
+    {
+        $strategy = new EscapingQuoteStrategy();
+        $platform = new SQLitePlatform();
+        $class = new ClassMetadata(Customer::class);
+        $class->setPrimaryTable(['name' => 'invoice']);
+
+        $this->assertSame('"invoice_seq"', $strategy->getSequenceName(['sequenceName' => 'invoice_seq', 'quoted' => true], $class, $platform));
+        $this->assertSame('invoice_seq', $strategy->getSequenceName(['sequenceName' => 'invoice_seq'], $class, $platform));
+        $this->assertSame('"order"', $strategy->getSequenceName(['sequenceName' => 'order'], $class, $platform));
+    }
+
+    public function testColumnAliasIsAPlainIdentifierInThePlatformCasing(): void
+    {
+        $strategy = new EscapingQuoteStrategy();
+        $sqlite = new SQLitePlatform();
+
+        $this->assertSame('name_3', $strategy->getColumnAlias('name', 3, $sqlite));
+        $this->assertSame('firstname_1', $strategy->getColumnAlias('first-name', 1, $sqlite));
+        $this->assertSame('ClassName_1', $strategy->getColumnAlias('ClassName', 1, $sqlite));
+        $this->assertSame('classname_1', $strategy->getColumnAlias('ClassName', 1, new PostgreSQLPlatform()));
+        $this->assertSame('CLASSNAME_1', $strategy->getColumnAlias('ClassName', 1, new OraclePlatform()));
+
+        $alias = $strategy->getColumnAlias(str_repeat('a', 100), 7, $sqlite);
+        $this->assertSame($sqlite->getMaxIdentifierLength(), strlen($alias));
         $this->assertStringEndsWith('a_7', $alias);
     }
 }

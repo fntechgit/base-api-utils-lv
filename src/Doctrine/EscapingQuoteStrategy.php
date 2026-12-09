@@ -13,6 +13,7 @@
  **/
 
 use Doctrine\DBAL\Platforms\AbstractPlatform;
+use Doctrine\ORM\Mapping\DefaultQuoteStrategy;
 use Doctrine\ORM\Mapping\QuoteStrategy;
 use Doctrine\ORM\Mapping\ClassMetadata;
 use Doctrine\ORM\Mapping\JoinColumnMapping;
@@ -22,23 +23,53 @@ use Doctrine\ORM\Mapping\ManyToManyOwningSideMapping;
  * A set of rules for determining the physical column, alias and table quotes and automatically escape database reserved
  * keyword.
  *
+ * Names behave as in Doctrine's DefaultQuoteStrategy (schemas kept, explicit quoting honoured, platform casing for
+ * column aliases); in addition, a name that is a reserved keyword of the platform is quoted.
  */
 class EscapingQuoteStrategy implements QuoteStrategy
 {
+    private DefaultQuoteStrategy $default_strategy;
+
+    public function __construct()
+    {
+        $this->default_strategy = new DefaultQuoteStrategy();
+    }
+
+    /**
+     * Quotes $name when the mapping asks for it or when it is a reserved keyword of the platform.
+     */
+    private function quote(string $name, bool $quoted, AbstractPlatform $platform): string
+    {
+        if ($quoted || $platform->getReservedKeywordsList()->isKeyword($name)) {
+            return $platform->quoteSingleIdentifier($name);
+        }
+
+        return $name;
+    }
+
+    /**
+     * Prefixes the schema, when there is one, quoting each part on its own.
+     */
+    private function qualify(?string $schema, string $name, bool $quoted, AbstractPlatform $platform): string
+    {
+        $name = $this->quote($name, $quoted, $platform);
+        if (empty($schema)) {
+            return $name;
+        }
+
+        return $this->quote($schema, $quoted, $platform) . '.' . $name;
+    }
+
     /**
      * {@inheritdoc}
      */
     public function getColumnName($fieldName, ClassMetadata $class, AbstractPlatform $platform): string
     {
-        if (isset($class->fieldMappings[$fieldName]['quoted'])) {
-            return $platform->quoteIdentifier($class->fieldMappings[$fieldName]['columnName']);
-        }
-        $reservedKeyList = $platform->getReservedKeywordsList();
-        if ($reservedKeyList->isKeyword($fieldName)) {
-            return $platform->quoteIdentifier($class->fieldMappings[$fieldName]['columnName']);
-        }
-
-        return $class->fieldMappings[$fieldName]['columnName'];
+        return $this->quote(
+            $class->fieldMappings[$fieldName]['columnName'],
+            isset($class->fieldMappings[$fieldName]['quoted']),
+            $platform
+        );
     }
 
     /**
@@ -46,15 +77,12 @@ class EscapingQuoteStrategy implements QuoteStrategy
      */
     public function getTableName(ClassMetadata $class, AbstractPlatform $platform): string
     {
-        if (isset($class->table['quoted'])) {
-            return $platform->quoteIdentifier($class->table['name']);
-        }
-        $reservedKeyList = $platform->getReservedKeywordsList();
-        if ($reservedKeyList->isKeyword($class->table['name'])) {
-            return $platform->quoteIdentifier($class->table['name']);
-        }
-
-        return $class->table['name'];
+        return $this->qualify(
+            $class->table['schema'] ?? null,
+            $class->table['name'],
+            isset($class->table['quoted']),
+            $platform
+        );
     }
 
     /**
@@ -62,15 +90,7 @@ class EscapingQuoteStrategy implements QuoteStrategy
      */
     public function getSequenceName(array $definition, ClassMetadata $class, AbstractPlatform $platform): string
     {
-        if (isset($definition['quoted'])) {
-            return $platform->quoteIdentifier($class->table['name']);
-        }
-        $reservedKeyList = $platform->getReservedKeywordsList();
-        if ($reservedKeyList->isKeyword($definition['sequenceName'])) {
-            return $platform->quoteIdentifier($definition['sequenceName']);
-        }
-
-        return $definition['sequenceName'];
+        return $this->quote($definition['sequenceName'], isset($definition['quoted']), $platform);
     }
 
     /**
@@ -78,15 +98,7 @@ class EscapingQuoteStrategy implements QuoteStrategy
      */
     public function getJoinColumnName(array|JoinColumnMapping $joinColumn, ClassMetadata $class, AbstractPlatform $platform): string
     {
-        if (isset($joinColumn['quoted'])) {
-            return $platform->quoteIdentifier($joinColumn['name']);
-        }
-        $reservedKeyList = $platform->getReservedKeywordsList();
-        if ($reservedKeyList->isKeyword($joinColumn['name'])) {
-            return $platform->quoteIdentifier($joinColumn['name']);
-        }
-
-        return $joinColumn['name'];
+        return $this->quote($joinColumn['name'], isset($joinColumn['quoted']), $platform);
     }
 
     /**
@@ -94,15 +106,7 @@ class EscapingQuoteStrategy implements QuoteStrategy
      */
     public function getReferencedJoinColumnName(array|JoinColumnMapping $joinColumn, ClassMetadata $class, AbstractPlatform $platform): string
     {
-        if (isset($joinColumn['quoted'])) {
-            return $platform->quoteIdentifier($joinColumn['referencedColumnName']);
-        }
-        $reservedKeyList = $platform->getReservedKeywordsList();
-        if ($reservedKeyList->isKeyword($joinColumn['referencedColumnName'])) {
-            return $platform->quoteIdentifier($joinColumn['referencedColumnName']);
-        }
-
-        return $joinColumn['referencedColumnName'];
+        return $this->quote($joinColumn['referencedColumnName'], isset($joinColumn['quoted']), $platform);
     }
 
     /**
@@ -110,15 +114,12 @@ class EscapingQuoteStrategy implements QuoteStrategy
      */
     public function getJoinTableName(array|ManyToManyOwningSideMapping $association, ClassMetadata $class, AbstractPlatform $platform): string
     {
-        if (isset($association['joinTable']['quoted'])) {
-            return $platform->quoteIdentifier($association['joinTable']['name']);
-        }
-        $reservedKeyList = $platform->getReservedKeywordsList();
-        if ($reservedKeyList->isKeyword($association['joinTable']['name'])) {
-            return $platform->quoteIdentifier($association['joinTable']['name']);
-        }
-
-        return $association['joinTable']['name'];
+        return $this->qualify(
+            $association['joinTable']['schema'] ?? null,
+            $association['joinTable']['name'],
+            isset($association['joinTable']['quoted']),
+            $platform
+        );
     }
 
     /**
@@ -138,17 +139,7 @@ class EscapingQuoteStrategy implements QuoteStrategy
             // Association defined as Id field
             $joinColumns            = $class->associationMappings[$fieldName]['joinColumns'];
             $assocQuotedColumnNames = array_map(
-                function ($joinColumn) use ($platform) {
-                    if (isset($joinColumn['quoted'])) {
-                        return $platform->quoteIdentifier($joinColumn['name']);
-                    }
-                    $reservedKeyList = $platform->getReservedKeywordsList();
-                    if ($reservedKeyList->isKeyword($joinColumn['name'])) {
-                        return $platform->quoteIdentifier($joinColumn['name']);
-                    }
-
-                    return $joinColumn['name'];
-                },
+                fn($joinColumn) => $this->getJoinColumnName($joinColumn, $class, $platform),
                 $joinColumns
             );
 
@@ -163,16 +154,8 @@ class EscapingQuoteStrategy implements QuoteStrategy
      */
     public function getColumnAlias($columnName, $counter, AbstractPlatform $platform, ClassMetadata|null $class = null): string
     {
-        // 1 ) Concatenate column name and counter
-        // 2 ) Trim the column alias to the maximum identifier length of the platform.
-        //     If the alias is to long, characters are cut off from the beginning.
-        // 3 ) Strip non alphanumeric characters
-        // 4 ) Prefix with "_" if the result its numeric
-        $columnName = $columnName.'_'.$counter;
-        $columnName = substr($columnName, -$platform->getMaxIdentifierLength());
-        $columnName = preg_replace('/[^A-Za-z0-9_]/', '', $columnName);
-        $columnName = is_numeric($columnName) ? '_'.$columnName : $columnName;
-
-        return $columnName;
+        // column name and counter, trimmed to the platform's identifier length, only [A-Za-z0-9_],
+        // prefixed with "_" if numeric, in the platform's result casing
+        return $this->default_strategy->getColumnAlias($columnName, $counter, $platform, $class);
     }
 }

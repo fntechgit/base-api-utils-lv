@@ -5,7 +5,7 @@ use Doctrine\Common\Collections\Collection;
 use Doctrine\ORM\Mapping as ORM;
 
 /**
- * Table, column, join column and join table names that are reserved SQL keywords.
+ * Table, column, join column and join table names that are reserved SQL keywords (order, group, limit, index, select).
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'order')]
@@ -20,6 +20,10 @@ class Order
 
     #[ORM\Column(type: 'string')]
     private string $name;
+
+    // the column name is reserved, the property name is not
+    #[ORM\Column(name: 'limit', type: 'integer')]
+    private int $quantity = 1;
 
     #[ORM\ManyToOne(targetEntity: Customer::class)]
     #[ORM\JoinColumn(name: 'index', referencedColumnName: 'id')]
@@ -48,6 +52,11 @@ class Order
     public function getGroup(): string
     {
         return $this->group;
+    }
+
+    public function getQuantity(): int
+    {
+        return $this->quantity;
     }
 
     public function getCustomer(): Customer
