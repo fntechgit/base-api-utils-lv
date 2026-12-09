@@ -111,6 +111,15 @@ final class EscapingQuoteStrategyTest extends TestCase
             'audit."select"',
             $strategy->getJoinTableName(['joinTable' => ['name' => 'select', 'schema' => 'audit']], $plain, $platform)
         );
+        // an explicitly quoted join table name does not quote its schema, a reserved schema is still quoted
+        $this->assertSame(
+            'Audit."InvoiceCustomer"',
+            $strategy->getJoinTableName(['joinTable' => ['name' => 'InvoiceCustomer', 'schema' => 'Audit', 'quoted' => true]], $plain, $platform)
+        );
+        $this->assertSame(
+            '"order"."InvoiceCustomer"',
+            $strategy->getJoinTableName(['joinTable' => ['name' => 'InvoiceCustomer', 'schema' => 'order', 'quoted' => true]], $plain, $platform)
+        );
     }
 
     public function testASchemaNamedZeroIsKept(): void
@@ -122,7 +131,7 @@ final class EscapingQuoteStrategyTest extends TestCase
 
         $this->assertSame('0.invoice', $strategy->getTableName($class, $platform));
         $this->assertSame(
-            '"0"."invoice_customer"',
+            '0."invoice_customer"',
             $strategy->getJoinTableName(['joinTable' => ['name' => 'invoice_customer', 'schema' => '0', 'quoted' => true]], $class, $platform)
         );
     }

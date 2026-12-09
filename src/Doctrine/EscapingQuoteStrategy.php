@@ -50,14 +50,14 @@ class EscapingQuoteStrategy implements QuoteStrategy
     /**
      * Prefixes the schema, when there is one, quoting each part on its own.
      */
-    private function qualify(?string $schema, string $name, bool $quoted, AbstractPlatform $platform): string
+    private function qualify(?string $schema, bool $schema_quoted, string $name, bool $name_quoted, AbstractPlatform $platform): string
     {
-        $name = $this->quote($name, $quoted, $platform);
+        $name = $this->quote($name, $name_quoted, $platform);
         if ($schema === null || $schema === '') {
             return $name;
         }
 
-        return $this->quote($schema, $quoted, $platform) . '.' . $name;
+        return $this->quote($schema, $schema_quoted, $platform) . '.' . $name;
     }
 
     /**
@@ -77,12 +77,10 @@ class EscapingQuoteStrategy implements QuoteStrategy
      */
     public function getTableName(ClassMetadata $class, AbstractPlatform $platform): string
     {
-        return $this->qualify(
-            $class->table['schema'] ?? null,
-            $class->table['name'],
-            isset($class->table['quoted']),
-            $platform
-        );
+        // as in DefaultQuoteStrategy, an explicitly quoted table name quotes its schema too
+        $quoted = isset($class->table['quoted']);
+
+        return $this->qualify($class->table['schema'] ?? null, $quoted, $class->table['name'], $quoted, $platform);
     }
 
     /**
@@ -120,8 +118,10 @@ class EscapingQuoteStrategy implements QuoteStrategy
      */
     public function getJoinTableName(array|ManyToManyOwningSideMapping $association, ClassMetadata $class, AbstractPlatform $platform): string
     {
+        // as in DefaultQuoteStrategy, an explicitly quoted join table name does not quote its schema
         return $this->qualify(
             $association['joinTable']['schema'] ?? null,
+            false,
             $association['joinTable']['name'],
             isset($association['joinTable']['quoted']),
             $platform
