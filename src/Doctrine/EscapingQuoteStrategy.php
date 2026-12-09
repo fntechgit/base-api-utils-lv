@@ -53,7 +53,7 @@ class EscapingQuoteStrategy implements QuoteStrategy
     private function qualify(?string $schema, string $name, bool $quoted, AbstractPlatform $platform): string
     {
         $name = $this->quote($name, $quoted, $platform);
-        if (empty($schema)) {
+        if ($schema === null || $schema === '') {
             return $name;
         }
 
@@ -90,7 +90,13 @@ class EscapingQuoteStrategy implements QuoteStrategy
      */
     public function getSequenceName(array $definition, ClassMetadata $class, AbstractPlatform $platform): string
     {
-        return $this->quote($definition['sequenceName'], isset($definition['quoted']), $platform);
+        // a sequence name may carry its schema (audit.invoice_seq): each part is quoted on its own
+        $quoted = isset($definition['quoted']);
+
+        return implode('.', array_map(
+            fn(string $part) => $this->quote($part, $quoted, $platform),
+            explode('.', $definition['sequenceName'])
+        ));
     }
 
     /**

@@ -113,6 +113,20 @@ final class EscapingQuoteStrategyTest extends TestCase
         );
     }
 
+    public function testASchemaNamedZeroIsKept(): void
+    {
+        $strategy = new EscapingQuoteStrategy();
+        $platform = new SQLitePlatform();
+        $class = new ClassMetadata(Customer::class);
+        $class->setPrimaryTable(['name' => 'invoice', 'schema' => '0']);
+
+        $this->assertSame('0.invoice', $strategy->getTableName($class, $platform));
+        $this->assertSame(
+            '"0"."invoice_customer"',
+            $strategy->getJoinTableName(['joinTable' => ['name' => 'invoice_customer', 'schema' => '0', 'quoted' => true]], $class, $platform)
+        );
+    }
+
     public function testSequenceNames(): void
     {
         $strategy = new EscapingQuoteStrategy();
@@ -123,6 +137,9 @@ final class EscapingQuoteStrategyTest extends TestCase
         $this->assertSame('"invoice_seq"', $strategy->getSequenceName(['sequenceName' => 'invoice_seq', 'quoted' => true], $class, $platform));
         $this->assertSame('invoice_seq', $strategy->getSequenceName(['sequenceName' => 'invoice_seq'], $class, $platform));
         $this->assertSame('"order"', $strategy->getSequenceName(['sequenceName' => 'order'], $class, $platform));
+        $this->assertSame('"audit"."invoice_seq"', $strategy->getSequenceName(['sequenceName' => 'audit.invoice_seq', 'quoted' => true], $class, $platform));
+        $this->assertSame('audit.invoice_seq', $strategy->getSequenceName(['sequenceName' => 'audit.invoice_seq'], $class, $platform));
+        $this->assertSame('audit."order"', $strategy->getSequenceName(['sequenceName' => 'audit.order'], $class, $platform));
     }
 
     public function testColumnAliasIsAPlainIdentifierInThePlatformCasing(): void
