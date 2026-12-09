@@ -42,6 +42,7 @@ namespace now:
 | openstackid | Now |
 |---|---|
 | `App\libs\Utils\TextUtils` | `libs\utils\TextUtils` |
+| `Utils\JsonUtils` | `libs\utils\JsonUtils` |
 
 ## Filters
 
@@ -112,6 +113,10 @@ $this->app->singleton(ISerializerRegistry::class, fn() => SerializerRegistry::ge
 - `libs\utils\TextUtils::trim()` also removes the Unicode separators and control characters (no-break
   space, zero-width space) at both ends of a valid UTF-8 string, which PHP's `trim()` keeps.
   `isUnicode()` tells whether a string is valid UTF-8 with a non-ASCII character.
+- `libs\utils\JsonUtils` converts values for JSON responses (`toJsonInt`, `toJsonFloat`, `toJsonMoney`,
+  `toObfuscatedEmail`, ...). `encodeUrl()` percent-encodes only what cannot appear in a URL (spaces,
+  non-ASCII, quotes, a `%` that does not start an escape) and keeps existing `%XX` escapes, the query
+  string and the fragment, so `mi foto.jpg` becomes `mi%20foto.jpg` and an encoded URL is unchanged.
 
 ## Tests
 
