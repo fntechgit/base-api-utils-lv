@@ -24,15 +24,24 @@
 class SQLRawFilterMapping extends FilterMapping
 {
     /**
-     * @param string $condition must contain :value as a whole placeholder (:values or :value_x
-     * do not count); a fixed condition is a SQLSwitchFilterMapping
+     * @param string $condition must contain :value as a whole placeholder and no other placeholder
+     * that starts with it (:values, :value_x): rendering replaces every ":value", so those would
+     * become :param_1s / :param_1_x, which no binding matches. A fixed condition is a
+     * SQLSwitchFilterMapping.
      * @throws \InvalidArgumentException
      */
     public function __construct(string $condition)
     {
-        if (!preg_match('/' . preg_quote(Filter::ValuePlaceholder, '/') . '(?![A-Za-z0-9_])/', $condition)) {
+        $placeholder = preg_quote(Filter::ValuePlaceholder, '/');
+        $has_value = preg_match('/' . $placeholder . '(?![A-Za-z0-9_])/', $condition) === 1;
+        $has_look_alike = preg_match('/' . $placeholder . '[A-Za-z0-9_]/', $condition) === 1;
+        if (!$has_value || $has_look_alike) {
             throw new \InvalidArgumentException(
-                sprintf("SQLRawFilterMapping condition must contain %s: %s", Filter::ValuePlaceholder, $condition)
+                sprintf(
+                    "SQLRawFilterMapping condition must contain %s and no placeholder that starts with it: %s",
+                    Filter::ValuePlaceholder,
+                    $condition
+                )
             );
         }
         parent::__construct('', $condition);

@@ -186,11 +186,17 @@ final class FilterMappingsTest extends DoctrineTestCase
 
     /**
      * :values and :value_x are other placeholders: rendering would turn them into
-     * :param_1s / :param_1_x, which no binding matches.
+     * :param_1s / :param_1_x, which no binding matches, also next to a valid :value.
      */
-    public function testSqlRawMappingRejectsAPlaceholderThatOnlyStartsWithValue(): void
+    public function testSqlRawMappingRejectsAPlaceholderThatStartsWithValue(): void
     {
-        foreach (['E.A = :values', 'E.A = :value_x'] as $condition) {
+        $conditions = [
+            'E.A = :values',
+            'E.A = :value_x',
+            'E.A = :value OR E.B = :values',
+            'E.A = :value OR E.B = :value_x',
+        ];
+        foreach ($conditions as $condition) {
             try {
                 new SQLRawFilterMapping($condition);
                 $this->fail(sprintf('%s was accepted', $condition));
