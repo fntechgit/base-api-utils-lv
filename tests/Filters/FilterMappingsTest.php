@@ -184,6 +184,40 @@ final class FilterMappingsTest extends DoctrineTestCase
         new SQLRawFilterMapping('E.Published = 1');
     }
 
+    /**
+     * :values and :value_x are other placeholders: rendering would turn them into
+     * :param_1s / :param_1_x, which no binding matches.
+     */
+    public function testSqlRawMappingRejectsAPlaceholderThatOnlyStartsWithValue(): void
+    {
+        foreach (['E.A = :values', 'E.A = :value_x'] as $condition) {
+            try {
+                new SQLRawFilterMapping($condition);
+                $this->fail(sprintf('%s was accepted', $condition));
+            } catch (\InvalidArgumentException $e) {
+                $this->assertStringContainsString($condition, $e->getMessage());
+            }
+        }
+    }
+
+    public function testSqlRawMappingYieldsNothingForAnEmptyListOfValues(): void
+    {
+        $mapping = new SQLRawFilterMapping('t.A :operator :value');
+
+        $this->assertSame('', $mapping->toRawSQL(FilterElement::makeEqual('a', [])));
+        $this->assertSame([], $mapping->getBindings());
+
+        $filter = new Filter();
+        $filter->addFilterCondition(FilterElement::makeEqual('a', []));
+        $filter->addFilterCondition(FilterElement::makeEqual('b', 'B'));
+
+        $this->assertSame(
+            '(t.B = :param_1)',
+            $filter->toRawSQL(['a' => $mapping, 'b' => new SQLRawFilterMapping('t.B :operator :value')])
+        );
+        $this->assertSame(['param_1' => 'B'], $filter->getSQLBindings());
+    }
+
     public function testSqlRawMappingAndsTheBoundsOfABetween(): void
     {
         $mapping = new SQLRawFilterMapping('E.Duration :operator :value');

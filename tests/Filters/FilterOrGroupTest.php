@@ -1,10 +1,13 @@
 <?php namespace Tests\Filters;
 
 use Tests\DoctrineTestCase;
+use utils\DoctrineCaseFilterMapping;
 use utils\DoctrineLeftJoinFilterMapping;
+use utils\DoctrineSwitchFilterMapping;
 use utils\Filter;
 use utils\FilterParser;
 use utils\SQLRawFilterMapping;
+use utils\SQLSwitchFilterMapping;
 
 /**
  * OR groups (comma-separated conditions in one filter expression), applied with
@@ -22,6 +25,9 @@ final class FilterOrGroupTest extends DoctrineTestCase
         'tag' => ['=='],
         'unmapped' => ['=='],
         'other_unmapped' => ['=='],
+        'has_notes' => ['=='],
+        'has_hash' => ['=='],
+        'published' => ['=='],
     ];
 
     private function matching(array $expressions, array $mappings): array
@@ -39,6 +45,18 @@ final class FilterOrGroupTest extends DoctrineTestCase
             'first_name' => Filter::buildStringField('e.first_name'),
             'last_name' => Filter::buildStringField('e.last_name'),
         ];
+    }
+
+    /**
+     * A switch renders nothing for a value it has no case for (here anything but
+     * true / false), so its branch drops out of the group.
+     */
+    private static function switchMapping(): DoctrineSwitchFilterMapping
+    {
+        return new DoctrineSwitchFilterMapping([
+            'true' => new DoctrineCaseFilterMapping('true', 'e.hash IS NOT NULL'),
+            'false' => new DoctrineCaseFilterMapping('false', 'e.hash IS NULL'),
+        ]);
     }
 
     private static function rawSQLMappings(): array
@@ -89,6 +107,21 @@ final class FilterOrGroupTest extends DoctrineTestCase
         $this->assertSame([1, 2, 3], $ids);
     }
 
+    public function testABranchThatRendersNothingIsLeftOutOfTheGroup(): void
+    {
+        $mappings = self::nameMappings() + ['has_notes' => self::switchMapping()];
+
+        $this->assertSame([1], $this->matching(['first_name==John,has_notes==1'], $mappings));
+        $this->assertSame([1], $this->matching(['has_notes==1,first_name==John'], $mappings));
+    }
+
+    public function testAnOrGroupWhoseBranchesAllRenderNothingDoesNotRestrict(): void
+    {
+        $mappings = ['has_notes' => self::switchMapping(), 'has_hash' => self::switchMapping()];
+
+        $this->assertSame([1, 2, 3], $this->matching(['has_notes==1,has_hash==1'], $mappings));
+    }
+
     // -----------------------------------------------------------------
     // toRawSQL
     // -----------------------------------------------------------------
@@ -111,6 +144,18 @@ final class FilterOrGroupTest extends DoctrineTestCase
 
         $this->assertSame('(t.FirstName = :param_2 OR t.LastName = :param_3)', $sql);
         $this->assertSame(['param_2' => 'John', 'param_3' => 'Roe'], $filter->getSQLBindings());
+    }
+
+    public function testRawSQLLeavesABranchThatRendersNothingOutOfTheGroup(): void
+    {
+        $mappings = self::rawSQLMappings() + ['published' => new SQLSwitchFilterMapping(['true' => 'E.Published = 1'])];
+
+        foreach (['first_name==John,published==maybe', 'published==maybe,first_name==John'] as $expression) {
+            $filter = FilterParser::parse([$expression], self::Allowed);
+
+            $this->assertSame('(t.FirstName = :param_1)', $filter->toRawSQL($mappings), $expression);
+            $this->assertSame(['param_1' => 'John'], $filter->getSQLBindings(), $expression);
+        }
     }
 
     public function testRawSQLSkipsAnOrGroupWithAnUnmappedField(): void
