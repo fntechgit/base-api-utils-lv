@@ -90,7 +90,7 @@ Mapping classes for the fields that need more than a column name:
 | `DoctrineHavingFilterMapping` | `GROUP BY` + `HAVING` |
 | `DoctrineInstanceOfFilterMapping` | `INSTANCE OF` |
 | `SQLInFilterMapping`, `SQLNotInFilterMapping`, `SQLInstanceOfFilterMapping` | raw SQL variants |
-| `SQLRawFilterMapping` | raw SQL condition with `:operator` / `:value`, the value bound as a parameter |
+| `SQLRawFilterMapping` | raw SQL condition with `:operator` / `:value` (required), the value bound as a parameter |
 | `SQLSwitchFilterMapping` | raw SQL, a fixed condition per filter value (`SQLSwitchFilterMapping::NoRestriction` for none) |
 
 ## Ordering

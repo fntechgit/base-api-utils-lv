@@ -280,6 +280,7 @@ final class Filter
 
     /**
      * @param array $mappings
+     * @param int $param_idx number of the first parameter name (param_N) to use
      * @return string
      */
     public function toRawSQL(array $mappings, int $param_idx = 1)
@@ -292,11 +293,11 @@ final class Filter
                 $condition = '';
                 $mapping = $mappings[$filter->getField()];
                 if ($mapping instanceof FilterMapping) {
-                    $condition = $mapping->toRawSQL($filter, $this->bindings);
+                    $condition = $mapping->toRawSQL($filter, $this->bindings, $param_idx);
                     $local_bindings = $mapping->getBindings();
                     if(count($local_bindings) > 0 ){
                         $this->bindings = array_merge($this->bindings, $local_bindings);
-                        $param_idx = count($this->bindings) + 1;
+                        $param_idx += count($local_bindings);
                     }
                 }
                 else if (is_array($mapping)) {
@@ -319,11 +320,11 @@ final class Filter
                     if ($e instanceof FilterElement && isset($mappings[$e->getField()])) {
                         $mapping = $mappings[$e->getField()];
                         if ($mapping instanceof FilterMapping) {
-                            $branch = $mapping->toRawSQL($e, $this->bindings);
+                            $branch = $mapping->toRawSQL($e, $this->bindings, $param_idx);
                             $local_bindings = $mapping->getBindings();
                             if(count($local_bindings) > 0 ){
                                 $this->bindings = array_merge($this->bindings, $local_bindings);
-                                $param_idx = count($this->bindings) + 1;
+                                $param_idx += count($local_bindings);
                             }
                             if (!empty($branch)) {
                                 if (!empty($condition)) $condition .= ' OR ';

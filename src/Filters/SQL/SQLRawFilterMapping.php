@@ -24,22 +24,29 @@
 class SQLRawFilterMapping extends FilterMapping
 {
     /**
-     * @param string $condition
+     * @param string $condition must contain :value; a fixed condition is a SQLSwitchFilterMapping
+     * @throws \InvalidArgumentException
      */
     public function __construct(string $condition)
     {
+        if (!str_contains($condition, Filter::ValuePlaceholder)) {
+            throw new \InvalidArgumentException(
+                sprintf("SQLRawFilterMapping condition must contain %s: %s", Filter::ValuePlaceholder, $condition)
+            );
+        }
         parent::__construct('', $condition);
     }
 
     /**
      * @param FilterElement $filter
      * @param array $bindings bindings already collected by the caller
+     * @param int|null $param_idx number of the next parameter name, see FilterMapping::toRawSQL
      * @return string
      */
-    public function toRawSQL(FilterElement $filter, array $bindings = []): string
+    public function toRawSQL(FilterElement $filter, array $bindings = [], ?int $param_idx = null): string
     {
         $this->bindings = [];
-        $param_idx = count($bindings) + 1;
+        $param_idx = $param_idx ?? count($bindings) + 1;
 
         $value = $filter->getValue();
         $operator = $filter->getOperator();
@@ -52,13 +59,15 @@ class SQLRawFilterMapping extends FilterMapping
             );
         }
 
+        // each condition is parenthesized so that a condition holding its own OR keeps
+        // its meaning when the values are joined with AND
         $conditions = [];
         foreach ($value as $idx => $v) {
-            $conditions[] = $this->renderCondition(
+            $conditions[] = '(' . $this->renderCondition(
                 $v,
                 is_array($operator) ? $operator[$idx] : $operator,
                 $param_idx++
-            );
+            ) . ')';
         }
 
         $same_field_op = $filter->getSameFieldOp() ?? Filter::MainOperatorOr;

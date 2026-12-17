@@ -103,6 +103,16 @@ final class FilterOrGroupTest extends DoctrineTestCase
         $this->assertSame(['param_1' => 'John', 'param_2' => 'Roe'], $filter->getSQLBindings());
     }
 
+    public function testRawSQLNumbersTheBranchesOfAGroupFromTheGivenStart(): void
+    {
+        $filter = FilterParser::parse(['first_name==John,last_name==Roe'], self::Allowed);
+
+        $sql = $filter->toRawSQL(self::rawSQLMappings(), 2);
+
+        $this->assertSame('(t.FirstName = :param_2 OR t.LastName = :param_3)', $sql);
+        $this->assertSame(['param_2' => 'John', 'param_3' => 'Roe'], $filter->getSQLBindings());
+    }
+
     public function testRawSQLSkipsAnOrGroupWithAnUnmappedField(): void
     {
         $filter = FilterParser::parse(['first_name==John,unmapped==1', 'last_name==Doe'], self::Allowed);

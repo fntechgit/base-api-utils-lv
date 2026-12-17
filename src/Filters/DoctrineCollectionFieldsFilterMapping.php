@@ -50,7 +50,7 @@ class DoctrineCollectionFieldsFilterMapping extends DoctrineJoinFilterMapping
      * @param array $bindings
      * @return string
      */
-    public function toRawSQL(FilterElement $filter, array $bindings = []):string
+    public function toRawSQL(FilterElement $filter, array $bindings = [], ?int $param_idx = null): string
     {
         throw new \Exception;
     }

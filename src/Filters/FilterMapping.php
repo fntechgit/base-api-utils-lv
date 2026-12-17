@@ -46,10 +46,13 @@ abstract class FilterMapping
 
     /**
      * @param FilterElement $filter
-     * @param array $bindings
+     * @param array $bindings bindings already collected by the caller
+     * @param int|null $param_idx number of the next parameter name (param_N) to use; the
+     *        caller may start above 1, so a mapping that binds values must use it rather
+     *        than derive it from count($bindings). Null means count($bindings) + 1.
      * @return string
      */
-    public abstract function toRawSQL(FilterElement $filter, array $bindings = []):string;
+    public abstract function toRawSQL(FilterElement $filter, array $bindings = [], ?int $param_idx = null): string;
 
     public function getBindings(): array
     {
