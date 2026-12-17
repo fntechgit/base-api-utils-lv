@@ -14,6 +14,8 @@ use utils\FilterParser;
 use utils\SQLInFilterMapping;
 use utils\SQLInstanceOfFilterMapping;
 use utils\SQLNotInFilterMapping;
+use utils\SQLRawFilterMapping;
+use utils\SQLSwitchFilterMapping;
 
 /**
  * Filter mapping classes: the Doctrine ones are applied to a QueryBuilder and
@@ -121,5 +123,80 @@ final class FilterMappingsTest extends DoctrineTestCase
         ]);
 
         $this->assertSame("(e.ClassName = 'Presentation')", $sql);
+    }
+
+    public function testSqlRawMappingBindsTheValueAndRendersTheOperator(): void
+    {
+        $mapping = new SQLRawFilterMapping('E.CategoryID :operator :value');
+
+        $sql = $mapping->toRawSQL(FilterElement::makeEqual('track_id', '5'));
+
+        $this->assertSame('E.CategoryID = :param_1', $sql);
+        $this->assertSame(['param_1' => '5'], $mapping->getBindings());
+    }
+
+    public function testSqlRawMappingContinuesTheCallersParameterNumbering(): void
+    {
+        $mapping = new SQLRawFilterMapping('E.TypeID :operator :value');
+
+        $sql = $mapping->toRawSQL(FilterElement::makeEqual('type_id', '7'), ['param_1' => 'a', 'param_2' => 'b']);
+
+        $this->assertSame('E.TypeID = :param_3', $sql);
+        $this->assertSame(['param_3' => '7'], $mapping->getBindings());
+    }
+
+    public function testSqlRawMappingRendersEachValueWithTheSameFieldOperator(): void
+    {
+        $mapping = new SQLRawFilterMapping('E.CategoryID :operator :value');
+
+        $or = $mapping->toRawSQL(FilterElement::makeEqual('track_id', ['5', '6'], 'OR'));
+        $this->assertSame('( E.CategoryID = :param_1 OR E.CategoryID = :param_2 )', $or);
+        $this->assertSame(['param_1' => '5', 'param_2' => '6'], $mapping->getBindings());
+
+        $and = $mapping->toRawSQL(FilterElement::makeEqual('track_id', ['5', '6'], 'AND'));
+        $this->assertSame('( E.CategoryID = :param_1 AND E.CategoryID = :param_2 )', $and);
+    }
+
+    public function testSqlRawMappingResetsItsBindingsBetweenUses(): void
+    {
+        $mapping = new SQLRawFilterMapping('E.CategoryID :operator :value');
+
+        $mapping->toRawSQL(FilterElement::makeEqual('track_id', '5'));
+        $mapping->toRawSQL(FilterElement::makeEqual('track_id', '9'), ['param_1' => '5']);
+
+        $this->assertSame(['param_2' => '9'], $mapping->getBindings());
+    }
+
+    public function testSqlRawMappingBindsALikeValueWithItsWildcards(): void
+    {
+        $mapping = new SQLRawFilterMapping('LOWER(E.Title) :operator LOWER(:value)');
+
+        $sql = $mapping->toRawSQL(FilterElement::makeLike('title', 'keynote'));
+
+        $this->assertSame('LOWER(E.Title) like LOWER(:param_1)', $sql);
+        $this->assertSame(['param_1' => '%keynote%'], $mapping->getBindings());
+    }
+
+    public function testSqlSwitchMappingPicksTheConditionOfEachValue(): void
+    {
+        $mapping = new SQLSwitchFilterMapping([
+            'true' => 'E.Published = 1',
+            'false' => SQLSwitchFilterMapping::NoRestriction,
+        ]);
+
+        $this->assertSame('( E.Published = 1 )', $mapping->toRawSQL(FilterElement::makeEqual('published', 'true')));
+        $this->assertSame('( 1 = 1 )', $mapping->toRawSQL(FilterElement::makeEqual('published', 'false')));
+        $this->assertSame(
+            '( E.Published = 1 ) OR ( 1 = 1 )',
+            $mapping->toRawSQL(FilterElement::makeEqual('published', ['true', 'false'], 'OR'))
+        );
+        $this->assertSame([], $mapping->getBindings());
+    }
+
+    public function testSqlSwitchMappingYieldsNothingForAnUnknownValue(): void
+    {
+        $mapping = new SQLSwitchFilterMapping(['true' => 'E.Published = 1']);
+
+        $this->assertSame('', $mapping->toRawSQL(FilterElement::makeEqual('published', 'maybe')));
     }
 }

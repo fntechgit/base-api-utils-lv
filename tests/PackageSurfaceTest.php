@@ -35,6 +35,8 @@ final class PackageSurfaceTest extends TestCase
             'utils\SQLInFilterMapping',
             'utils\SQLInstanceOfFilterMapping',
             'utils\SQLNotInFilterMapping',
+            'utils\SQLRawFilterMapping',
+            'utils\SQLSwitchFilterMapping',
             // ordering
             'utils\Order',
             'utils\OrderElement',
