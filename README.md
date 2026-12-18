@@ -69,6 +69,10 @@ $filter->apply2Query($query, [
 
 - Parse and validation errors are `models\exceptions\ValidationException`
   (`utils\FilterParserException` extends it).
+- A field without a mapping does not restrict the result. Comma-separated conditions form an OR
+  group (`first_name==John,last_name==Roe`); if any field of the group has no mapping, the whole
+  group is skipped rather than narrowed to the fields that have one. This holds for `apply2Query`
+  and `toRawSQL`.
 - Filter values are decoded with `rawurldecode`, so a literal `+` is kept (`john+doe@x.com`).
 - `to_boolean()` is defined only when the application has not defined it.
 
@@ -86,6 +90,8 @@ Mapping classes for the fields that need more than a column name:
 | `DoctrineHavingFilterMapping` | `GROUP BY` + `HAVING` |
 | `DoctrineInstanceOfFilterMapping` | `INSTANCE OF` |
 | `SQLInFilterMapping`, `SQLNotInFilterMapping`, `SQLInstanceOfFilterMapping` | raw SQL variants |
+| `SQLRawFilterMapping` | raw SQL condition with `:operator` / `:value` (required), the value bound as a parameter |
+| `SQLSwitchFilterMapping` | raw SQL, a fixed condition per filter value (`SQLSwitchFilterMapping::NoRestriction` for none) |
 
 ## Ordering
 

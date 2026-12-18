@@ -280,6 +280,7 @@ final class Filter
 
     /**
      * @param array $mappings
+     * @param int $param_idx number of the first parameter name (param_N) to use
      * @return string
      */
     public function toRawSQL(array $mappings, int $param_idx = 1)
@@ -292,11 +293,11 @@ final class Filter
                 $condition = '';
                 $mapping = $mappings[$filter->getField()];
                 if ($mapping instanceof FilterMapping) {
-                    $condition = $mapping->toRawSQL($filter, $this->bindings);
+                    $condition = $mapping->toRawSQL($filter, $this->bindings, $param_idx);
                     $local_bindings = $mapping->getBindings();
                     if(count($local_bindings) > 0 ){
                         $this->bindings = array_merge($this->bindings, $local_bindings);
-                        $param_idx = count($this->bindings) + 1;
+                        $param_idx += count($local_bindings);
                     }
                 }
                 else if (is_array($mapping)) {
@@ -313,16 +314,21 @@ final class Filter
                 if(!empty($condition)) $sql .= '('. $condition. ')';
             } else if (is_array($filter)) {
                 // an array is a OR
+                if ($this->hasUnmappedElement($filter, $mappings)) continue;
                 $condition = '';
                 foreach ($filter as $e) {
                     if ($e instanceof FilterElement && isset($mappings[$e->getField()])) {
                         $mapping = $mappings[$e->getField()];
                         if ($mapping instanceof FilterMapping) {
-                            $condition = $mapping->toRawSQL($e, $this->bindings);
+                            $branch = $mapping->toRawSQL($e, $this->bindings, $param_idx);
                             $local_bindings = $mapping->getBindings();
                             if(count($local_bindings) > 0 ){
                                 $this->bindings = array_merge($this->bindings, $local_bindings);
-                                $param_idx = count($this->bindings) + 1;
+                                $param_idx += count($local_bindings);
+                            }
+                            if (!empty($branch)) {
+                                if (!empty($condition)) $condition .= ' OR ';
+                                $condition .= $branch;
                             }
                         }
                         else if (is_array($mapping)) {
@@ -347,6 +353,23 @@ final class Filter
         Log::debug(sprintf("Filter::toRawSQL SQL %s", $sql));
 
         return $sql;
+    }
+
+    /**
+     * A field without a mapping does not restrict the result. In an OR group that holds
+     * for the whole group: dropping only that branch would narrow the group to the
+     * branches that do have a mapping, so the group is skipped instead.
+     *
+     * @param array $or_group
+     * @param array $mappings
+     * @return bool
+     */
+    private function hasUnmappedElement(array $or_group, array $mappings): bool
+    {
+        foreach ($or_group as $e) {
+            if ($e instanceof FilterElement && !isset($mappings[$e->getField()])) return true;
+        }
+        return false;
     }
 
     /**
@@ -403,6 +426,10 @@ final class Filter
             } else if (is_array($filter)) {
                 Log::debug(sprintf("Filter::apply2Query single filter idx %s mapping is OR", $idx));
                 // OR
+                if ($this->hasUnmappedElement($filter, $mappings)) {
+                    Log::debug(sprintf("Filter::apply2Query idx %s OR group has an unmapped field, skipped", $idx));
+                    continue;
+                }
                 $sub_or_query = '';
                 foreach ($filter as $e) {
                     if ($e instanceof FilterElement && isset($mappings[$e->getField()])) {
@@ -412,6 +439,7 @@ final class Filter
                             Log::debug(sprintf("Filter::apply2Query single filter idx %s field %s mapping is OR", $idx, $e->getField()));
                             $mapping->setMainOperator($this->getMainOp($idx));
                             $condition = $mapping->applyOr($query, $e);
+                            if (empty(trim($condition))) continue;
                             if (!empty($sub_or_query)) $sub_or_query .= ' OR ';
                             $sub_or_query .= $condition;
                         } else if (is_array($mapping)) {
@@ -429,6 +457,8 @@ final class Filter
                         }
                     }
                 }
+
+                if (empty(trim($sub_or_query))) continue;
 
                 if($this->getMainOp($idx) == Filter::MainOperatorAnd)
                     $query = $query->andWhere($sub_or_query);

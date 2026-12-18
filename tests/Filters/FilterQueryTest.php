@@ -2,6 +2,7 @@
 
 use Tests\DoctrineTestCase;
 use utils\Filter;
+use utils\FilterElement;
 use utils\FilterParser;
 
 /**
@@ -101,6 +102,28 @@ final class FilterQueryTest extends DoctrineTestCase
         );
 
         $this->assertSame([2], $ids);
+    }
+
+    public function testBetweenBuiltWithoutASameFieldOperatorAndsItsBounds(): void
+    {
+        $filter = new Filter();
+        $filter->addFilterCondition(FilterElement::makeBetween('id', [2, 3]));
+        $query = $this->invitations();
+        $filter->apply2Query($query, ['id' => 'e.id']);
+        $ids = $this->ids($query);
+        sort($ids);
+
+        $this->assertSame([2, 3], $ids);
+    }
+
+    public function testStrictBetweenBuiltWithoutASameFieldOperatorAndsItsBounds(): void
+    {
+        $filter = new Filter();
+        $filter->addFilterCondition(FilterElement::makeBetweenStrict('id', [1, 3]));
+        $query = $this->invitations();
+        $filter->apply2Query($query, ['id' => 'e.id']);
+
+        $this->assertSame([2], $this->ids($query));
     }
 
     public function testBooleanField(): void

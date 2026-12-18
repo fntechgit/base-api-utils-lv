@@ -38,7 +38,7 @@ class SQLInFilterMapping extends FilterMapping
      * @param array $bindings
      * @return string
      */
-    public function toRawSQL(FilterElement $filter, array $bindings = []):string
+    public function toRawSQL(FilterElement $filter, array $bindings = [], ?int $param_idx = null): string
     {
         $value = $filter->getValue();
         if (!is_array($value)) {
@@ -46,7 +46,8 @@ class SQLInFilterMapping extends FilterMapping
         }
         // construct named params one by one bc raw sql does not support array binding
         $named_params = [];
-        $param_idx = count($bindings) + 1;
+        $this->bindings = [];
+        $param_idx = $param_idx ?? count($bindings) + 1;
         foreach($value as $v){
             $named_params[] = ":".sprintf(Filter::ParamPrefix, $param_idx);
             $this->bindings[sprintf(Filter::ParamPrefix, $param_idx)] = $v;
