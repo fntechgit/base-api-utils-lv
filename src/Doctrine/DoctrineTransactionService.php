@@ -83,6 +83,13 @@ use libs\utils\ITransactionService;
  * (DBAL would throw client-side before the COMMIT ever reaches the server),
  * so AmbiguousCommitException is reserved for failures of a COMMIT that was
  * actually sent to the server.
+ *
+ * Both paths also check that the transaction is still usable right before
+ * they flush (failFastIfTransactionIsGone()), because commit() fails only
+ * after the flush sent its statements. A deadlock is the case where that is
+ * too late: MySQL has rolled the whole transaction back while DBAL still
+ * counts it as open, so a flush made after a callback caught the deadlock
+ * stores its rows at once, outside any transaction.
  */
 final class DoctrineTransactionService implements ITransactionService
 {
@@ -243,19 +250,21 @@ final class DoctrineTransactionService implements ITransactionService
     }
 
     /**
-     * The connection lost the transaction the outermost call opened (DBAL closed it after a
-     * ConnectionLost) and the callback went on. Nothing may be flushed from here on: the ORM would
-     * open and commit a transaction of its own on the new connection, a partial commit.
+     * The connection lost the transaction the outermost call opened and the callback went on: DBAL
+     * closed the connection after a ConnectionLost, or MySQL rolled the transaction back on a deadlock
+     * (see failFastIfTransactionIsGone()). Nothing may be flushed from here on: the ORM would open and
+     * commit a transaction of its own on the new connection, or store its rows outside any transaction
+     * after the deadlock, a partial commit either way.
      * The exception is retryable: runRootTransaction() runs the whole unit of work again, as it does
-     * for a ConnectionLost that was not caught. Any other exception thrown after the loss is not
-     * retried and reaches the caller, with nothing flushed.
+     * for a ConnectionLost or a deadlock that was not caught. Any other exception thrown after the loss
+     * is not retried and reaches the caller, with nothing flushed.
      */
     private function transactionLost(string $context): TransactionLostException
     {
         return new TransactionLostException(sprintf(
             'DoctrineTransactionService::%s the connection lost its transaction while the outermost '
-            . 'transaction was still running (a connection failure was caught and execution continued); '
-            . 'nothing was flushed and this attempt cannot be committed.',
+            . 'transaction was still running (a connection failure or a deadlock was caught and execution '
+            . 'continued); nothing was flushed and this attempt cannot be committed.',
             $context
         ));
     }
@@ -293,6 +302,45 @@ final class DoctrineTransactionService implements ITransactionService
                 . 'propagate to the root transaction instead.',
                 $context
             ));
+        }
+    }
+
+    /**
+     * Runs right before a flush. A callback that caught a database failure and went on can get here with
+     * no usable transaction, and the flush would then store its rows on their own:
+     *  - a nested rollBack() marked the connection rollback-only. The commit after the flush would fail,
+     *    but when a deadlock is what failed the nested call, the flush has stored its rows by then;
+     *  - MySQL rolled the whole transaction back on a deadlock (1213), while DBAL still counts it as open.
+     *    PDO learns that from the next successful statement, hence the DO 0 before asking it. This is
+     *    retried like a lost connection: runRootTransaction() runs the whole unit of work again.
+     * Only PDO MySQL is asked, at the cost of one DO 0 round trip per transaction() call, nested calls
+     * included.
+     * Not detected: a lock wait timeout (1205) that the callback caught. MySQL rolls back that statement
+     * alone and keeps the transaction open, so the rest of the unit of work is flushed and committed.
+     *
+     * @param Connection $conn
+     * @param string $context
+     * @throws \RuntimeException
+     */
+    private function failFastIfTransactionIsGone($conn, string $context): void
+    {
+        if ($conn->isRollbackOnly()) {
+            // Plain \RuntimeException intentionally - shouldReconnect() does not
+            // match it, so this can never trigger the retry loop.
+            throw new \RuntimeException(sprintf(
+                'DoctrineTransactionService::%s the connection is marked rollback-only (a nested '
+                . 'transaction rolled back and its failure was caught mid-chain); nothing was flushed. '
+                . 'Let the original nested failure propagate to the root instead.',
+                $context
+            ));
+        }
+
+        $native = $conn->getNativeConnection();
+        if (!$native instanceof \PDO || $native->getAttribute(\PDO::ATTR_DRIVER_NAME) !== 'mysql') return;
+
+        $conn->executeStatement('DO 0');
+        if (!$native->inTransaction()) {
+            throw $this->transactionLost($context);
         }
     }
 
@@ -433,16 +481,19 @@ final class DoctrineTransactionService implements ITransactionService
                     if ($conn->getTransactionNestingLevel() === 0) {
                         throw $this->transactionLost('runRootTransaction');
                     }
+                    $this->failFastIfTransactionIsGone($conn, 'runRootTransaction');
                     $em->flush();
                     // A rollback-only connection can never commit: DBAL throws
                     // ConnectionException::commitFailedRollbackOnly() client-side,
-                    // BEFORE the COMMIT is ever sent to the server. Reaching this
-                    // point rollback-only means a nested failure was caught and
-                    // execution continued with nothing left to flush (flush() with
-                    // an empty changeset never touches the connection) - a
-                    // deterministic rollback, not an ambiguous commit. Fail with
-                    // the real cause instead of letting the commit below be
-                    // misclassified as ambiguous.
+                    // BEFORE the COMMIT is ever sent to the server. The check before
+                    // the flush found the connection clean, so reaching this point
+                    // rollback-only means the flush marked it and still returned:
+                    // one of its event listeners caught the failure of a nested
+                    // transaction() call, and the ORM made no commit of its own
+                    // afterwards (it makes none for an empty changeset, and
+                    // postFlush runs after it) - a deterministic rollback, not an
+                    // ambiguous commit. Fail with the real cause instead of letting
+                    // the commit below be misclassified as ambiguous.
                     // Plain \RuntimeException intentionally - shouldReconnect()
                     // does not match it, so this can never trigger the retry loop.
                     if ($conn->isRollbackOnly()) {
@@ -574,6 +625,7 @@ final class DoctrineTransactionService implements ITransactionService
             if ($conn->getTransactionNestingLevel() === 0) {
                 throw $this->transactionLost('runNestedTransaction');
             }
+            $this->failFastIfTransactionIsGone($conn, 'runNestedTransaction');
             $em->flush();
             $conn->commit();
             return $result;

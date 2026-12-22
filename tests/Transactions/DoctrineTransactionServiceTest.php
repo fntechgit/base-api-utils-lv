@@ -23,6 +23,7 @@ use Mockery;
 use Tests\TestCase;
 use services\utils\AmbiguousCommitException;
 use services\utils\DoctrineTransactionService;
+use services\utils\TransactionLostException;
 
 /**
  * Unit tests for DoctrineTransactionService root-vs-nested transaction behavior.
@@ -33,6 +34,7 @@ use services\utils\DoctrineTransactionService;
  * - Direct nesting: inner transaction() called inside outer transaction() (e.g. email-send pattern)
  * - Indirect nesting: service method with its own transaction() called from within another transaction()
  * - Connection error in nested: no destructive recovery, exception propagates to root
+ * - Check before the flush: a rollback-only connection, a transaction MySQL rolled back (a caught deadlock)
  */
 class DoctrineTransactionServiceTest extends TestCase
 {
@@ -59,6 +61,27 @@ class DoctrineTransactionServiceTest extends TestCase
             : ConnectionException::commitFailedRollbackOnly();
     }
 
+    /**
+     * A native connection that is not PDO MySQL, what the connection mocks answer with by default: the check
+     * before the flush sends it no statement.
+     */
+    private static function notPdoMySQL(): object
+    {
+        return new \stdClass();
+    }
+
+    /**
+     * The native connection of a PDO driver.
+     *
+     * @return \PDO&\Mockery\MockInterface
+     */
+    private static function pdo(string $driver_name): \PDO
+    {
+        $pdo = Mockery::mock(\PDO::class);
+        $pdo->shouldReceive('getAttribute')->with(\PDO::ATTR_DRIVER_NAME)->andReturn($driver_name);
+        return $pdo;
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // Helpers
     // ─────────────────────────────────────────────────────────────────────────
@@ -77,6 +100,7 @@ class DoctrineTransactionServiceTest extends TestCase
         $conn->shouldReceive('setTransactionIsolation')->byDefault();
         $conn->shouldReceive('beginTransaction')->byDefault();
         $conn->shouldReceive('isRollbackOnly')->andReturn(false)->byDefault();
+        $conn->shouldReceive('getNativeConnection')->andReturn(self::notPdoMySQL())->byDefault();
         $conn->shouldReceive('commit')->byDefault();
         $conn->shouldReceive('rollBack')->byDefault();
         $conn->shouldReceive('close')->byDefault();
@@ -176,6 +200,7 @@ class DoctrineTransactionServiceTest extends TestCase
         $conn->shouldReceive('setTransactionIsolation')->byDefault();
         $conn->shouldReceive('beginTransaction')->byDefault();
         $conn->shouldReceive('isRollbackOnly')->andReturn(false)->byDefault();
+        $conn->shouldReceive('getNativeConnection')->andReturn(self::notPdoMySQL())->byDefault();
         $conn->shouldReceive('commit')->byDefault();
         $conn->shouldReceive('rollBack')->byDefault();
         $conn->shouldReceive('close')->byDefault();
@@ -227,6 +252,7 @@ class DoctrineTransactionServiceTest extends TestCase
         $conn->shouldReceive('setTransactionIsolation')->byDefault();
         $conn->shouldReceive('beginTransaction')->byDefault();
         $conn->shouldReceive('isRollbackOnly')->andReturn(false)->byDefault();
+        $conn->shouldReceive('getNativeConnection')->andReturn(self::notPdoMySQL())->byDefault();
         $conn->shouldReceive('commit')->byDefault();
         $conn->shouldReceive('rollBack')->byDefault();
         $conn->shouldReceive('close')->byDefault();
@@ -449,6 +475,7 @@ class DoctrineTransactionServiceTest extends TestCase
         $conn = Mockery::mock(Connection::class);
         $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         $conn->shouldReceive('isRollbackOnly')->andReturn(false)->byDefault();
+        $conn->shouldReceive('getNativeConnection')->andReturn(self::notPdoMySQL())->byDefault();
         $conn->shouldReceive('setTransactionIsolation')->once(); // only root sets isolation
         $conn->shouldReceive('close')->byDefault();
 
@@ -517,6 +544,7 @@ class DoctrineTransactionServiceTest extends TestCase
         $conn = Mockery::mock(Connection::class);
         $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         $conn->shouldReceive('isRollbackOnly')->andReturn(false)->byDefault();
+        $conn->shouldReceive('getNativeConnection')->andReturn(self::notPdoMySQL())->byDefault();
         $conn->shouldReceive('setTransactionIsolation')->byDefault();
         $conn->shouldReceive('close')->never(); // inner must NOT close connection
 
@@ -576,6 +604,7 @@ class DoctrineTransactionServiceTest extends TestCase
         $conn = Mockery::mock(Connection::class);
         $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         $conn->shouldReceive('isRollbackOnly')->andReturn(false)->byDefault();
+        $conn->shouldReceive('getNativeConnection')->andReturn(self::notPdoMySQL())->byDefault();
         $conn->shouldReceive('setTransactionIsolation')->byDefault();
 
         $txActive = false;
@@ -644,6 +673,7 @@ class DoctrineTransactionServiceTest extends TestCase
         $conn = Mockery::mock(Connection::class);
         $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         $conn->shouldReceive('isRollbackOnly')->andReturn(false)->byDefault();
+        $conn->shouldReceive('getNativeConnection')->andReturn(self::notPdoMySQL())->byDefault();
         $conn->shouldReceive('setTransactionIsolation')->once(); // only root
         $conn->shouldReceive('close')->byDefault();
 
@@ -700,6 +730,7 @@ class DoctrineTransactionServiceTest extends TestCase
         $conn = Mockery::mock(Connection::class);
         $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         $conn->shouldReceive('isRollbackOnly')->andReturn(false)->byDefault();
+        $conn->shouldReceive('getNativeConnection')->andReturn(self::notPdoMySQL())->byDefault();
         $conn->shouldReceive('setTransactionIsolation')->byDefault();
         $conn->shouldReceive('close')->byDefault();
 
@@ -761,6 +792,7 @@ class DoctrineTransactionServiceTest extends TestCase
         $conn = Mockery::mock(Connection::class);
         $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         $conn->shouldReceive('isRollbackOnly')->andReturn(false)->byDefault();
+        $conn->shouldReceive('getNativeConnection')->andReturn(self::notPdoMySQL())->byDefault();
         $conn->shouldReceive('setTransactionIsolation')->byDefault();
         $conn->shouldReceive('close')->byDefault();
 
@@ -820,6 +852,7 @@ class DoctrineTransactionServiceTest extends TestCase
         $conn = Mockery::mock(Connection::class);
         $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         $conn->shouldReceive('isRollbackOnly')->andReturn(false)->byDefault();
+        $conn->shouldReceive('getNativeConnection')->andReturn(self::notPdoMySQL())->byDefault();
         $conn->shouldReceive('setTransactionIsolation')->once(); // only root
         $conn->shouldReceive('close')->byDefault();
 
@@ -989,14 +1022,14 @@ class DoctrineTransactionServiceTest extends TestCase
      * reconciliation work for a plain, fully-rolled-back failure.
      *
      * Reachable when a nested transaction rolled back (marking the connection
-     * rollback-only), an intermediate callback caught the failure and continued,
-     * and the root flush() had an empty changeset (UnitOfWork's "Nothing to do"
-     * early return never touches the connection), so the root commit() is the
-     * first commit call in the whole chain.
+     * rollback-only) and an intermediate callback caught the failure and
+     * continued.
      *
-     * Expected: fail fast BEFORE attempting the real COMMIT, with a plain
-     * \RuntimeException naming the rollback-only cause - never
-     * AmbiguousCommitException, and never a retry.
+     * Expected: fail fast BEFORE the flush and BEFORE attempting the real COMMIT,
+     * with a plain \RuntimeException naming the rollback-only cause - never
+     * AmbiguousCommitException, and never a retry. Nothing is flushed: when a
+     * deadlock is what failed the nested call, MySQL has rolled the transaction
+     * back and the flush would store its rows at once, outside any transaction.
      */
     public function testRootTransactionFailsDeterministicallyWhenConnectionIsRollbackOnly(): void
     {
@@ -1009,6 +1042,71 @@ class DoctrineTransactionServiceTest extends TestCase
         // Poisoned by a nested rollback whose exception was caught mid-chain
         // (the catch-and-continue anti-pattern).
         $conn->shouldReceive('isRollbackOnly')->andReturn(true);
+        // The flag alone decides: the server is not asked.
+        $conn->shouldReceive('getNativeConnection')->never();
+        // Without the guards, the real commit() throws DBAL's
+        // client-side rollback-only error - model it so the misclassification
+        // reproduces; with the guards in place this is never reached.
+        $conn->shouldReceive('commit')->andThrow(self::commitFailedRollbackOnly());
+        // The transaction is still active, so the real ROLLBACK runs and succeeds.
+        $conn->shouldReceive('rollBack')->once();
+
+        $em = Mockery::mock(EntityManagerInterface::class);
+        $em->shouldReceive('getConnection')->andReturn($conn)->byDefault();
+        $em->shouldReceive('isOpen')->andReturn(true);
+        $em->shouldReceive('flush')->never();
+        $em->shouldReceive('clear')->once();
+
+        $registry = Mockery::mock(ManagerRegistry::class);
+        $registry->shouldReceive('getManager')->with('default')->andReturn($em)->byDefault();
+        // Deterministic business-level failure on a live pair: no destructive recovery.
+        $registry->shouldReceive('resetManager')->never();
+
+        $this->registry = $registry;
+
+        $callCount = 0;
+        $service = $this->service();
+
+        try {
+            $service->transaction(function () use (&$callCount) {
+                $callCount++;
+                return 'ok';
+            });
+            $this->fail('Expected the rollback-only failure to propagate');
+        } catch (\RuntimeException $e) {
+            $this->assertNotInstanceOf(
+                AmbiguousCommitException::class,
+                $e,
+                'A client-side rollback-only failure is deterministic (nothing was sent to the server) and must not be classified as ambiguous'
+            );
+            $this->assertStringContainsString('rollback-only', $e->getMessage());
+        }
+        $this->assertSame(1, $callCount, 'A deterministic rollback-only failure must never trigger the retry loop');
+    }
+
+    /**
+     * The same guarantee when the flush is what marks the connection: the check
+     * before the flush found it clean, then a Doctrine event listener of the
+     * flush caught the failure of a nested transaction() call, and the flush
+     * returned because it had nothing to write (UnitOfWork's "Nothing to do"
+     * early return never touches the connection), so the root commit() is the
+     * first commit call in the whole chain.
+     *
+     * Expected: fail fast BEFORE attempting the real COMMIT, with a plain
+     * \RuntimeException naming the rollback-only cause - never
+     * AmbiguousCommitException, and never a retry.
+     */
+    public function testRootTransactionFailsDeterministicallyWhenTheFlushMarksTheConnectionRollbackOnly(): void
+    {
+        $conn = Mockery::mock(Connection::class);
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
+        // false: routing check picks the ROOT path; true: rollback check in the inner catch
+        $conn->shouldReceive('isTransactionActive')->andReturn(false, true);
+        $conn->shouldReceive('setTransactionIsolation')->byDefault();
+        $conn->shouldReceive('beginTransaction')->once();
+        // false: check before the flush; true: check before the COMMIT
+        $conn->shouldReceive('isRollbackOnly')->andReturn(false, true);
+        $conn->shouldReceive('getNativeConnection')->andReturn(self::notPdoMySQL());
         // Without the pre-commit guard, the real commit() throws DBAL's
         // client-side rollback-only error - model it so the misclassification
         // reproduces; with the guard in place this is never reached.
@@ -1133,6 +1231,7 @@ class DoctrineTransactionServiceTest extends TestCase
         $conn->shouldReceive('setTransactionIsolation')->byDefault();
         $conn->shouldReceive('beginTransaction')->byDefault();
         $conn->shouldReceive('isRollbackOnly')->andReturn(false)->byDefault();
+        $conn->shouldReceive('getNativeConnection')->andReturn(self::notPdoMySQL())->byDefault();
         $conn->shouldReceive('commit')->byDefault();
         $conn->shouldReceive('rollBack')->byDefault();
         $conn->shouldReceive('close')->byDefault();
@@ -1483,5 +1582,172 @@ class DoctrineTransactionServiceTest extends TestCase
 
         $this->assertSame([0, 0], $ran_inside_the_callback, 'the closure must not run before the outermost commit');
         $this->assertSame(1, $ran, 'the closure of the lost attempt is dropped, the retry runs its own once');
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // CHECK BEFORE THE FLUSH
+    //
+    // MySQL rolls the whole transaction back on a deadlock, while DBAL still
+    // counts it as open. A callback that caught the deadlock returns to a flush
+    // that would store its rows at once, outside any transaction. PDO knows the
+    // transaction is gone only after the next successful statement, so the
+    // service sends DO 0 and asks it. A connection that is not PDO MySQL is not
+    // asked. DoctrineTransactionServiceDeadlockTest proves it with a real deadlock.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public function testStatementIsSentBeforePdoMySQLIsAskedForTheTransactionAndBeforeTheFlush(): void
+    {
+        [$em, $conn] = $this->buildMocks(transactionActive: false);
+
+        $pdo = self::pdo('mysql');
+        $conn->shouldReceive('getNativeConnection')->andReturn($pdo);
+        // in this order: PDO reports the state the server sent with its last answer
+        $conn->shouldReceive('executeStatement')->with('DO 0')->once()->globally()->ordered();
+        $pdo->shouldReceive('inTransaction')->once()->andReturn(true)->globally()->ordered();
+        $em->shouldReceive('flush')->once()->globally()->ordered();
+        $conn->shouldReceive('commit')->once()->globally()->ordered();
+
+        $result = $this->service()->transaction(function () {
+            return 'committed';
+        });
+
+        $this->assertSame('committed', $result);
+    }
+
+    public function testRootRetriesWithoutFlushingWhenMySQLRolledTheTransactionBack(): void
+    {
+        [$em, $conn, $registry] = $this->buildMocks(transactionActive: false);
+
+        // attempt 1: the transaction is gone at the check before the flush; attempt 2: it is there
+        $pdo = self::pdo('mysql');
+        $pdo->shouldReceive('inTransaction')->twice()->andReturn(false, true);
+        $conn->shouldReceive('getNativeConnection')->andReturn($pdo);
+        $conn->shouldReceive('executeStatement')->with('DO 0')->twice();
+        // false: routing check picks the ROOT path; true: DBAL still counts the transaction as open
+        $conn->shouldReceive('isTransactionActive')->andReturn(false, true);
+        // PDO has no transaction to roll back: that failure must not replace the retryable one
+        $conn->shouldReceive('rollBack')->once()->andThrow(new \LogicException('There is no active transaction'));
+        // the retry runs on a new manager and connection
+        $registry->shouldReceive('resetManager')->with('default')->once()->andReturn($em);
+        $conn->shouldReceive('beginTransaction')->twice();
+        $em->shouldReceive('flush')->once();
+        $conn->shouldReceive('commit')->once();
+
+        $attempts = 0;
+        $result = $this->service()->transaction(function () use (&$attempts) {
+            return ++$attempts;
+        });
+
+        $this->assertSame(2, $result);
+    }
+
+    public function testMySQLRollingTheTransactionBackOnEveryAttemptReachesTheCallerAndNothingIsFlushed(): void
+    {
+        [$em, $conn] = $this->buildMocks(transactionActive: false);
+
+        $pdo = self::pdo('mysql');
+        $pdo->shouldReceive('inTransaction')->andReturn(false);
+        $conn->shouldReceive('getNativeConnection')->andReturn($pdo);
+        $conn->shouldReceive('executeStatement')->with('DO 0')->times(DoctrineTransactionService::MaxRetries);
+        $em->shouldReceive('flush')->never();
+        $conn->shouldReceive('commit')->never();
+
+        $attempts = 0;
+        $thrown = null;
+        try {
+            $this->service()->transaction(function () use (&$attempts) {
+                $attempts++;
+            });
+        } catch (TransactionLostException $ex) {
+            $thrown = $ex;
+        }
+
+        $this->assertNotNull($thrown, 'the lost transaction must reach the caller once the retries are used up');
+        $this->assertStringContainsString('lost its transaction', $thrown->getMessage());
+        $this->assertSame(DoctrineTransactionService::MaxRetries, $attempts);
+    }
+
+    public function testNestedTransactionDoesNotFlushWhenMySQLRolledTheTransactionBack(): void
+    {
+        [$em, $conn] = $this->buildMocks(transactionActive: true);
+
+        $pdo = self::pdo('mysql');
+        $pdo->shouldReceive('inTransaction')->once()->andReturn(false);
+        $conn->shouldReceive('getNativeConnection')->andReturn($pdo);
+        $conn->shouldReceive('executeStatement')->with('DO 0')->once();
+        $conn->shouldReceive('beginTransaction')->once();
+        $em->shouldReceive('flush')->never();
+        $conn->shouldReceive('commit')->never();
+
+        // retryable: the outermost call, which this one propagates to, runs the whole unit of work again
+        $this->expectException(TransactionLostException::class);
+        $this->expectExceptionMessage('runNestedTransaction the connection lost its transaction');
+
+        $this->service()->transaction(function () {
+            return 'the callback caught the deadlock';
+        });
+    }
+
+    public function testNestedTransactionDoesNotFlushWhenConnectionIsRollbackOnly(): void
+    {
+        [$em, $conn, $registry] = $this->buildMocks(transactionActive: true);
+
+        // a deeper nested call rolled back, and this callback caught its failure
+        $conn->shouldReceive('isRollbackOnly')->andReturn(true);
+        // The flag alone decides: the server is not asked.
+        $conn->shouldReceive('getNativeConnection')->never();
+        $conn->shouldReceive('beginTransaction')->once();
+        $conn->shouldReceive('rollBack')->once();
+        $em->shouldReceive('flush')->never();
+        $conn->shouldReceive('commit')->never();
+        // nested: recovery is left to the root
+        $registry->shouldReceive('resetManager')->never();
+
+        $thrown = null;
+        try {
+            $this->service()->transaction(function () {
+                return 'the callback caught the nested failure';
+            });
+        } catch (\RuntimeException $ex) {
+            $thrown = $ex;
+        }
+
+        $this->assertNotNull($thrown, 'the nested call must fail instead of flushing');
+        $this->assertStringContainsString('runNestedTransaction the connection is marked rollback-only', $thrown->getMessage());
+        $this->assertFalse($this->service()->shouldReconnect($thrown), 'a caught nested failure must never be retried');
+    }
+
+    public function testNoStatementIsSentToAPdoConnectionThatIsNotMySQL(): void
+    {
+        [$em, $conn] = $this->buildMocks(transactionActive: false);
+
+        $pdo = self::pdo('sqlite');
+        $pdo->shouldReceive('inTransaction')->never();
+        $conn->shouldReceive('getNativeConnection')->once()->andReturn($pdo);
+        $conn->shouldReceive('executeStatement')->never();
+        $em->shouldReceive('flush')->once();
+        $conn->shouldReceive('commit')->once();
+
+        $result = $this->service()->transaction(function () {
+            return 'committed';
+        });
+
+        $this->assertSame('committed', $result);
+    }
+
+    public function testNoStatementIsSentToANativeConnectionThatIsNotPdo(): void
+    {
+        [$em, $conn] = $this->buildMocks(transactionActive: false);
+
+        $conn->shouldReceive('getNativeConnection')->once()->andReturn(self::notPdoMySQL());
+        $conn->shouldReceive('executeStatement')->never();
+        $em->shouldReceive('flush')->once();
+        $conn->shouldReceive('commit')->once();
+
+        $result = $this->service()->transaction(function () {
+            return 'committed';
+        });
+
+        $this->assertSame('committed', $result);
     }
 }

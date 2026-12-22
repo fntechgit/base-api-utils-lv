@@ -141,8 +141,8 @@ $this->app->singleton(ITransactionService::class, fn($app) => new DoctrineTransa
   nesting level, flushes and commits that level, which issues no SQL: only the outermost call commits or
   rolls back the whole unit of work.
 - A failure inside a nested call rolls back its level, which marks the connection rollback-only, and is
-  rethrown. A caller that catches it cannot commit the rest: the next commit, nested or outermost, fails
-  and nothing is stored.
+  rethrown. A caller that catches it cannot commit the rest: the next call that ends, nested or outermost,
+  fails before it flushes and nothing is stored.
 - That guarantee relies on doctrine/dbal 3, which nests without savepoints by default, so the library
   requires doctrine/dbal 3. Savepoints are never enabled, and the application must not enable them on the
   connection (`setNestTransactionsWithSavepoints(true)`): with savepoints a nested rollback does not mark
@@ -162,6 +162,20 @@ $this->app->singleton(ITransactionService::class, fn($app) => new DoctrineTransa
   and nothing is stored. A closure that calls `flush()` itself, or writes straight on the connection,
   after catching the failure is not covered: those writes are stored at once, outside the transaction,
   and the retry runs them again.
+- A deadlock that the closure catches is retried as a whole too, on PDO MySQL. MySQL rolls back the whole
+  transaction on a deadlock (error 1213) while doctrine/dbal still counts it as open, so a flush would
+  store its rows at once, outside any transaction. Right before each flush the service sends `DO 0` and
+  asks PDO whether the transaction is still there (PDO learns it from the answer to a statement). When it
+  is gone the call does not flush: a nested call raises `TransactionLostException`, and the outermost call
+  runs the closure again as a whole. When the caller of a nested call is the one that caught the deadlock,
+  the connection is rollback-only: nothing is flushed, and the failure reaches the caller without a retry.
+  The check costs one `DO 0` round trip per `transaction()` call, nested calls included. Other drivers are
+  not asked.
+- Two cases stay open. What the closure writes itself after catching the deadlock (its own `flush()`, a
+  statement sent straight on the connection) is stored at once and the retry runs it again, as after a
+  lost connection. And a lock wait timeout (error 1205) that the closure catches is not detected: MySQL
+  rolls back that statement alone and keeps the transaction open, so the rest of the unit of work is
+  flushed and committed, with no error.
 - After a failure the entity manager is cleared, and it is replaced in the registry when it was closed
   or its connection broke.
 - `afterCommit($closure)` runs the closure once the outermost transaction committed (at once when there
@@ -249,8 +263,9 @@ database, and the transaction service against a SQLite file. The Tests workflow 
 a branch and on every pull request, against Laravel 12 and Laravel 13.
 
 The transaction service tests also run on MySQL, which adds the cases that only exist there (row locks,
-lock wait timeouts, isolation levels, what other clients see). Point them at an empty database, as the
-workflow does:
+lock wait timeouts, deadlocks, isolation levels, what other clients see). The deadlock tests start a
+second PHP process, the other client of the deadlock. Point them at an empty database, as the workflow
+does:
 
 ```bash
 TX_TEST_MYSQL_HOST=127.0.0.1 TX_TEST_MYSQL_PORT=3306 TX_TEST_MYSQL_USER=root \

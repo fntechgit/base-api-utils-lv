@@ -19,7 +19,8 @@ use Doctrine\DBAL\Exception\RetryableException;
  * @package services\utils
  *
  * The connection lost the transaction of the outermost transaction() call while its callback was still running:
- * doctrine/dbal closed the connection after a ConnectionLost, and the callback caught that failure and went on.
+ * doctrine/dbal closed the connection after a ConnectionLost, or MySQL rolled the transaction back on a deadlock,
+ * and the callback caught that failure and went on.
  * Nothing was flushed or committed. DoctrineTransactionService retries the whole unit of work, like any other
  * RetryableException; the caller gets this exception once the retries are used up.
  */
