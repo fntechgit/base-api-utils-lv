@@ -43,3 +43,40 @@ jobs:
 
       - name: Run tests
         run: vendor/bin/phpunit
+
+  # the transaction service tests again on MySQL: row locks, lock wait timeouts, isolation levels
+  # and what other clients see only exist there
+  phpunit-mysql:
+    name: Transactions on MySQL
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: tx_service_test
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=10
+    env:
+      TX_TEST_MYSQL_HOST: 127.0.0.1
+      TX_TEST_MYSQL_PORT: 3306
+      TX_TEST_MYSQL_USER: root
+      TX_TEST_MYSQL_PASSWORD: root
+      TX_TEST_MYSQL_DATABASE: tx_service_test
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: pdo_sqlite, pdo_mysql
+          coverage: none
+
+      - name: Install dependencies
+        run: composer update --with "orchestra/testbench:^10.0" --no-interaction --no-progress --prefer-dist
+
+      - name: Run transaction tests
+        run: vendor/bin/phpunit tests/Transactions

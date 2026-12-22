@@ -1,10 +1,11 @@
 {
     "name": "fntechgit/base-api-utils-lv",
-    "description": "Shared API utilities (filters, ordering, pagination, model serializers, text/JSON/HTML helpers) for FN Laravel + Doctrine services",
+    "description": "Shared API utilities (filters, ordering, pagination, model serializers, transaction service, text/JSON/HTML helpers) for FN Laravel + Doctrine services",
     "type": "library",
     "license": "Apache-2.0",
     "require": {
         "php": "^8.3",
+        "doctrine/dbal": "^3.0",
         "doctrine/orm": "^3.3",
         "ezyang/htmlpurifier": "^4.17",
         "illuminate/http": "^12.0|^13.0",
@@ -14,6 +15,7 @@
     },
     "require-dev": {
         "ext-pdo_sqlite": "*",
+        "mockery/mockery": "^1.6",
         "orchestra/testbench": "^10.0|^11.0",
         "phpunit/phpunit": "^11.5|^12.0",
         "symfony/cache": "^7.0"

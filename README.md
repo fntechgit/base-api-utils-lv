@@ -1,8 +1,8 @@
 # base-api-utils-lv
 
 Shared API utilities for the FN Laravel + Doctrine services (summit-api, openstackid). It is the PHP
-counterpart of `base-api-utils`: the query-string filters, ordering, pagination, model serializers
-and small helpers that each service used to carry as its own copy.
+counterpart of `base-api-utils`: the query-string filters, ordering, pagination, model serializers,
+transaction service and small helpers that each service used to carry as its own copy.
 
 ## Requirements
 
@@ -21,7 +21,7 @@ While only pre-releases exist, ask for one explicitly: `composer require fntechg
 
 ## Namespaces
 
-Classes keep the namespace they had inside the services (`utils\`, `libs\utils\`,
+Classes keep the namespace they had inside the services (`utils\`, `libs\utils\`, `services\utils\`,
 `models\exceptions\`, `Libs\ModelSerializers\`, `Libs\Utils\Doctrine\`), so existing `use`
 statements keep working. `libs\oauth2\IBaseResourceServerContext` is new (see Serializers).
 The classes that lived under the application namespace `App\` moved to `utils\`, and
@@ -49,6 +49,8 @@ namespace now:
 | `Utils\JsonUtils` | `libs\utils\JsonUtils` |
 | `App\Http\Utils\HTMLCleaner` | `libs\utils\HTMLCleaner` |
 | `App\libs\Utils\Doctrine\EscapingQuoteStrategy` | `Libs\Utils\Doctrine\EscapingQuoteStrategy` |
+| `Utils\Db\ITransactionService` | `libs\utils\ITransactionService` |
+| `App\Services\Utils\DoctrineTransactionService` | `services\utils\DoctrineTransactionService` |
 
 ## Filters
 
@@ -119,6 +121,42 @@ interface IEntity extends \Libs\ModelSerializers\IModelSerializable { /* ... */ 
 // its registry implements ISerializerRegistry and is bound in a service provider
 $this->app->singleton(ISerializerRegistry::class, fn() => SerializerRegistry::getInstance());
 ```
+
+## Transactions
+
+`services\utils\DoctrineTransactionService` implements `libs\utils\ITransactionService`: it runs a
+closure in a Doctrine transaction and returns what the closure returns. The application binds it with
+its Doctrine registry (laravel-doctrine registers it as `ManagerRegistry::class`) and the name of its
+entity manager:
+
+```php
+$this->app->singleton(ITransactionService::class, fn($app) => new DoctrineTransactionService(
+    $app->make(\Doctrine\Persistence\ManagerRegistry::class),
+    'model' // the entity manager name of the application
+));
+```
+
+- The outermost call begins the transaction (`READ_COMMITTED` unless another
+  `TransactionIsolationLevel` is passed), flushes and commits. A call made inside it opens a doctrine/dbal
+  nesting level, flushes and commits that level, which issues no SQL: only the outermost call commits or
+  rolls back the whole unit of work.
+- A failure inside a nested call rolls back its level, which marks the connection rollback-only, and is
+  rethrown. A caller that catches it cannot commit the rest: the next commit, nested or outermost, fails
+  and nothing is stored.
+- That guarantee relies on doctrine/dbal 3, which nests without savepoints by default, so the library
+  requires doctrine/dbal 3. Savepoints are never enabled. doctrine/dbal 4 always nests with savepoints: a
+  nested rollback there returns to the savepoint and does not mark the connection rollback-only, so a
+  caller that catches the failure could commit the rest.
+- A connection error (`RetryableException`, a lost connection, MySQL 2006 or 2002) before the COMMIT
+  rolls back, reconnects and runs the closure again, up to `DoctrineTransactionService::MaxRetries`
+  times. A COMMIT that fails after it was sent is not retried: it raises
+  `services\utils\AmbiguousCommitException`, with the driver exception as the previous one, because the
+  transaction may be durable.
+- After a failure the entity manager is cleared, and it is replaced in the registry when it was closed
+  or its connection broke.
+- `afterCommit($closure)` runs the closure once the outermost transaction committed (at once when there
+  is no transaction). A rollback, or a retry, drops it. A closure that throws is logged and does not fail
+  the transaction, which is already committed.
 
 ## Utils
 
@@ -195,8 +233,17 @@ vendor/bin/phpunit
 ```
 
 The suite needs the `pdo_sqlite` extension: it runs the generated DQL against an in-memory SQLite
-database. The Tests workflow runs it against Laravel 12 and 13 on every push to a branch and on
-every pull request.
+database, and the transaction service against a SQLite file. The Tests workflow runs it on every push to
+a branch and on every pull request, against Laravel 12 and Laravel 13.
+
+The transaction service tests also run on MySQL, which adds the cases that only exist there (row locks,
+lock wait timeouts, isolation levels, what other clients see). Point them at an empty database, as the
+workflow does:
+
+```bash
+TX_TEST_MYSQL_HOST=127.0.0.1 TX_TEST_MYSQL_PORT=3306 TX_TEST_MYSQL_USER=root \
+TX_TEST_MYSQL_PASSWORD=... TX_TEST_MYSQL_DATABASE=tx_service_test vendor/bin/phpunit tests/Transactions
+```
 
 ## Releases
 
