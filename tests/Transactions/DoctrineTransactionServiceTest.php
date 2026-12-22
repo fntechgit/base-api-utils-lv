@@ -72,6 +72,7 @@ class DoctrineTransactionServiceTest extends TestCase
     private function buildMocks(bool $transactionActive = false): array
     {
         $conn = Mockery::mock(Connection::class);
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         $conn->shouldReceive('isTransactionActive')->andReturn($transactionActive)->byDefault();
         $conn->shouldReceive('setTransactionIsolation')->byDefault();
         $conn->shouldReceive('beginTransaction')->byDefault();
@@ -171,6 +172,7 @@ class DoctrineTransactionServiceTest extends TestCase
     public function testRootTransactionRetriesOnConnectionLost(): void
     {
         $conn = Mockery::mock(Connection::class);
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         $conn->shouldReceive('setTransactionIsolation')->byDefault();
         $conn->shouldReceive('beginTransaction')->byDefault();
         $conn->shouldReceive('isRollbackOnly')->andReturn(false)->byDefault();
@@ -220,6 +222,7 @@ class DoctrineTransactionServiceTest extends TestCase
     public function testRootTransactionResetsManagerOnConnectionError(): void
     {
         $conn = Mockery::mock(Connection::class);
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         $conn->shouldReceive('isTransactionActive')->andReturn(false, true, false);
         $conn->shouldReceive('setTransactionIsolation')->byDefault();
         $conn->shouldReceive('beginTransaction')->byDefault();
@@ -270,6 +273,7 @@ class DoctrineTransactionServiceTest extends TestCase
     public function testTransactionRefusesWhenEntityManagerClosedWithActiveTransaction(): void
     {
         $conn = Mockery::mock(Connection::class);
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         $conn->shouldReceive('isTransactionActive')->andReturn(true);
         $conn->shouldReceive('beginTransaction')->never();
 
@@ -443,6 +447,7 @@ class DoctrineTransactionServiceTest extends TestCase
     public function testDirectNestingInnerRunsAsNested(): void
     {
         $conn = Mockery::mock(Connection::class);
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         $conn->shouldReceive('isRollbackOnly')->andReturn(false)->byDefault();
         $conn->shouldReceive('setTransactionIsolation')->once(); // only root sets isolation
         $conn->shouldReceive('close')->byDefault();
@@ -510,6 +515,7 @@ class DoctrineTransactionServiceTest extends TestCase
     public function testDirectNestingInnerErrorPropagatesWithoutDestroyingEM(): void
     {
         $conn = Mockery::mock(Connection::class);
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         $conn->shouldReceive('isRollbackOnly')->andReturn(false)->byDefault();
         $conn->shouldReceive('setTransactionIsolation')->byDefault();
         $conn->shouldReceive('close')->never(); // inner must NOT close connection
@@ -568,6 +574,7 @@ class DoctrineTransactionServiceTest extends TestCase
     public function testDirectNestingConnectionErrorInInnerDoesNotDestroyOuterTx(): void
     {
         $conn = Mockery::mock(Connection::class);
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         $conn->shouldReceive('isRollbackOnly')->andReturn(false)->byDefault();
         $conn->shouldReceive('setTransactionIsolation')->byDefault();
 
@@ -635,6 +642,7 @@ class DoctrineTransactionServiceTest extends TestCase
     public function testIndirectNestingServiceCallRunsAsNested(): void
     {
         $conn = Mockery::mock(Connection::class);
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         $conn->shouldReceive('isRollbackOnly')->andReturn(false)->byDefault();
         $conn->shouldReceive('setTransactionIsolation')->once(); // only root
         $conn->shouldReceive('close')->byDefault();
@@ -690,6 +698,7 @@ class DoctrineTransactionServiceTest extends TestCase
     public function testIndirectNestingInnerFlushGeneratesIds(): void
     {
         $conn = Mockery::mock(Connection::class);
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         $conn->shouldReceive('isRollbackOnly')->andReturn(false)->byDefault();
         $conn->shouldReceive('setTransactionIsolation')->byDefault();
         $conn->shouldReceive('close')->byDefault();
@@ -750,6 +759,7 @@ class DoctrineTransactionServiceTest extends TestCase
     public function testIndirectNestingInnerServiceErrorDoesNotDestroyOuter(): void
     {
         $conn = Mockery::mock(Connection::class);
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         $conn->shouldReceive('isRollbackOnly')->andReturn(false)->byDefault();
         $conn->shouldReceive('setTransactionIsolation')->byDefault();
         $conn->shouldReceive('close')->byDefault();
@@ -808,6 +818,7 @@ class DoctrineTransactionServiceTest extends TestCase
     public function testIndirectNestingMultipleNestedCallsInSequence(): void
     {
         $conn = Mockery::mock(Connection::class);
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         $conn->shouldReceive('isRollbackOnly')->andReturn(false)->byDefault();
         $conn->shouldReceive('setTransactionIsolation')->once(); // only root
         $conn->shouldReceive('close')->byDefault();
@@ -878,6 +889,7 @@ class DoctrineTransactionServiceTest extends TestCase
     public function testRootTransactionThrowsAfterMaxRetries(): void
     {
         $conn = Mockery::mock(Connection::class);
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         $conn->shouldReceive('isTransactionActive')->andReturn(false, true);
         $conn->shouldReceive('setTransactionIsolation')->byDefault();
         $conn->shouldReceive('beginTransaction')->byDefault();
@@ -989,6 +1001,7 @@ class DoctrineTransactionServiceTest extends TestCase
     public function testRootTransactionFailsDeterministicallyWhenConnectionIsRollbackOnly(): void
     {
         $conn = Mockery::mock(Connection::class);
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         // false: routing check picks the ROOT path; true: rollback check in the inner catch
         $conn->shouldReceive('isTransactionActive')->andReturn(false, true);
         $conn->shouldReceive('setTransactionIsolation')->byDefault();
@@ -1052,6 +1065,7 @@ class DoctrineTransactionServiceTest extends TestCase
     public function testRootTransactionDiscardsManagerWhenRollbackFails(): void
     {
         $conn = Mockery::mock(Connection::class);
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         // false: routing check picks the ROOT path; true: rollback check in the inner catch
         $conn->shouldReceive('isTransactionActive')->andReturn(false, true);
         $conn->shouldReceive('setTransactionIsolation')->byDefault();
@@ -1114,6 +1128,7 @@ class DoctrineTransactionServiceTest extends TestCase
     public function testRootTransactionResetsClosedEntityManager(): void
     {
         $conn = Mockery::mock(Connection::class);
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         $conn->shouldReceive('isTransactionActive')->andReturn(false);
         $conn->shouldReceive('setTransactionIsolation')->byDefault();
         $conn->shouldReceive('beginTransaction')->byDefault();
@@ -1161,6 +1176,7 @@ class DoctrineTransactionServiceTest extends TestCase
     public function testRootTransactionDiscardsPendingEntitiesAfterNonRetryableFailure(): void
     {
         $conn = Mockery::mock(Connection::class);
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         // false: routing check picks the ROOT path; true: rollback check in the inner catch
         $conn->shouldReceive('isTransactionActive')->andReturn(false, true);
         $conn->shouldReceive('setTransactionIsolation')->byDefault();
@@ -1201,6 +1217,7 @@ class DoctrineTransactionServiceTest extends TestCase
     public function testRootTransactionFailsFastWhenCallbackClosedEntityManager(): void
     {
         $conn = Mockery::mock(Connection::class);
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         // false: routing check picks the ROOT path; true: rollback check in the inner catch
         $conn->shouldReceive('isTransactionActive')->andReturn(false, true);
         $conn->shouldReceive('setTransactionIsolation')->byDefault();
@@ -1273,6 +1290,7 @@ class DoctrineTransactionServiceTest extends TestCase
     public function testRootTransactionRecoversClosedManagerWhenCallbackThrowsError(): void
     {
         $conn = Mockery::mock(Connection::class);
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(1)->byDefault();
         // false: routing check picks the ROOT path; true: rollback check in the inner catch
         $conn->shouldReceive('isTransactionActive')->andReturn(false, true);
         $conn->shouldReceive('setTransactionIsolation')->byDefault();
@@ -1302,5 +1320,99 @@ class DoctrineTransactionServiceTest extends TestCase
         $service->transaction(function () {
             throw new \TypeError('boom');
         });
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // CONNECTION LOST AND CAUGHT BY THE CALLBACK
+    //
+    // DBAL closes a lost connection and resets its nesting level to 0. A callback
+    // that caught that failure goes on with a connection that reports no
+    // transaction: nothing may be flushed (the ORM would open and commit a
+    // transaction of its own on the new connection), the attempt is retried.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public function testRootRetriesWithoutFlushingWhenTheConnectionLostItsTransaction(): void
+    {
+        [$em, $conn] = $this->buildMocks(transactionActive: false);
+
+        // attempt 1: 0 at the check before the flush and 0 in the inner catch; attempt 2: the transaction is there
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(0, 0, 1);
+        $conn->shouldReceive('beginTransaction')->twice();
+        $em->shouldReceive('flush')->once();
+        $conn->shouldReceive('commit')->once();
+
+        $attempts = 0;
+        $result = $this->service()->transaction(function () use (&$attempts) {
+            return ++$attempts;
+        });
+
+        $this->assertSame(2, $result);
+    }
+
+    public function testTransactionCallInsideARootThatLostItsTransactionIsRefusedAndNothingIsFlushed(): void
+    {
+        // isTransactionActive() stays false: the root path is picked, and inside the callback it means "lost"
+        [$em, $conn] = $this->buildMocks(transactionActive: false);
+
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(0);
+        $conn->shouldReceive('beginTransaction')->times(DoctrineTransactionService::MaxRetries);
+        $em->shouldReceive('flush')->never();
+        $conn->shouldReceive('commit')->never();
+
+        $attempts = 0;
+        $inner_ran = false;
+        $thrown = null;
+        try {
+            $this->service()->transaction(function ($tx_service) use (&$attempts, &$inner_ran) {
+                $attempts++;
+                $tx_service->transaction(function () use (&$inner_ran) {
+                    $inner_ran = true;
+                });
+            });
+        } catch (\RuntimeException $ex) {
+            $thrown = $ex;
+        }
+
+        $this->assertNotNull($thrown, 'the lost transaction must reach the caller once the retries are used up');
+        $this->assertStringContainsString('lost its transaction', $thrown->getMessage());
+        $this->assertFalse($inner_ran, 'a second root inside the unfinished one would commit on its own');
+        $this->assertSame(DoctrineTransactionService::MaxRetries, $attempts);
+    }
+
+    public function testNestedTransactionDoesNotFlushWhenTheConnectionLostItsTransaction(): void
+    {
+        [$em, $conn] = $this->buildMocks(transactionActive: true);
+
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(0);
+        $conn->shouldReceive('beginTransaction')->once();
+        $em->shouldReceive('flush')->never();
+        $conn->shouldReceive('commit')->never();
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('lost its transaction');
+
+        $this->service()->transaction(function () {
+            return 'the callback caught the connection failure';
+        });
+    }
+
+    public function testAfterCommitInsideARootThatLostItsTransactionWaitsForTheRetry(): void
+    {
+        // isTransactionActive() stays false, as the connection reports after the loss
+        [$em, $conn] = $this->buildMocks(transactionActive: false);
+
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(0, 0, 1);
+
+        $ran = 0;
+        $ran_inside_the_callback = [];
+        $this->service()->transaction(function ($tx_service) use (&$ran, &$ran_inside_the_callback) {
+            $tx_service->afterCommit(function () use (&$ran) {
+                $ran++;
+            });
+            $ran_inside_the_callback[] = $ran;
+        });
+
+        $this->assertSame([0, 0], $ran_inside_the_callback, 'the closure must not run before the outermost commit');
+        $this->assertSame(1, $ran, 'the closure of the lost attempt is dropped, the retry runs its own once');
     }
 }

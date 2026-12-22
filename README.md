@@ -144,19 +144,27 @@ $this->app->singleton(ITransactionService::class, fn($app) => new DoctrineTransa
   rethrown. A caller that catches it cannot commit the rest: the next commit, nested or outermost, fails
   and nothing is stored.
 - That guarantee relies on doctrine/dbal 3, which nests without savepoints by default, so the library
-  requires doctrine/dbal 3. Savepoints are never enabled. doctrine/dbal 4 always nests with savepoints: a
-  nested rollback there returns to the savepoint and does not mark the connection rollback-only, so a
-  caller that catches the failure could commit the rest.
+  requires doctrine/dbal 3. Savepoints are never enabled, and the application must not enable them on the
+  connection (`setNestTransactionsWithSavepoints(true)`): with savepoints a nested rollback does not mark
+  the connection rollback-only. doctrine/dbal 4 always nests with savepoints, so there a caller that
+  catches the failure could commit the rest.
 - A connection error (`RetryableException`, a lost connection, MySQL 2006 or 2002) before the COMMIT
   rolls back, reconnects and runs the closure again, up to `DoctrineTransactionService::MaxRetries`
   times. A COMMIT that fails after it was sent is not retried: it raises
   `services\utils\AmbiguousCommitException`, with the driver exception as the previous one, because the
   transaction may be durable.
+- The same happens when the closure catches the lost connection and goes on. doctrine/dbal closes a lost
+  connection and resets its nesting level, so the connection reports no transaction in the middle of one.
+  The service does not flush then (the ORM would commit the pending changes alone, on the new
+  connection): it runs the closure again as a whole, and a `transaction()` call made in that state is
+  refused. A closure that calls `flush()` itself after catching the failure is not covered.
 - After a failure the entity manager is cleared, and it is replaced in the registry when it was closed
   or its connection broke.
 - `afterCommit($closure)` runs the closure once the outermost transaction committed (at once when there
   is no transaction). A rollback, or a retry, drops it. A closure that throws is logged and does not fail
   the transaction, which is already committed.
+- The service tracks only the transactions it runs. A transaction opened directly on the connection is
+  not tracked: `afterCommit()` closures registered inside one are not tied to its commit or rollback.
 
 ## Utils
 

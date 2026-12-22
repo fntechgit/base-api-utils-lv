@@ -119,6 +119,33 @@ final class DoctrineTransactionServiceDatabaseTest extends TestCase
         return null;
     }
 
+    /**
+     * Another client kills the connection of the entity manager: its next statement fails with a ConnectionLost,
+     * and DBAL closes it and resets its nesting level.
+     */
+    private function killConnection(): void
+    {
+        $id = (int)$this->connection()->fetchOne('SELECT CONNECTION_ID()');
+        $other = $this->registry->newConnection();
+        try {
+            $other->executeStatement(sprintf('KILL %d', $id));
+        } finally {
+            $other->close();
+        }
+    }
+
+    /**
+     * What a callback that catches every exception does with a lost connection: it goes on.
+     */
+    private function queryAndSwallowTheFailure(): void
+    {
+        try {
+            $this->connection()->fetchOne('SELECT 1');
+        } catch (\Exception $ex) {
+            // caught and ignored
+        }
+    }
+
     public function testRootTransactionCommits(): void
     {
         $result = $this->tx_service->transaction(function () {
@@ -504,6 +531,128 @@ final class DoctrineTransactionServiceDatabaseTest extends TestCase
 
         $this->assertSame(2, $attempts);
         $this->assertEquals(['contended', 'attempt 2'], $this->committedLabels());
+    }
+
+    public function testConnectionLostAndCaughtByTheCallbackRetriesTheWholeUnitOfWork(): void
+    {
+        $this->requireMySQL();
+
+        $attempts = 0;
+        $this->tx_service->transaction(function () use (&$attempts) {
+            $attempts++;
+            $this->em()->persist(new TxTestItem(sprintf('before %d', $attempts)));
+            $this->em()->flush();
+            if ($attempts === 1) {
+                // the rows written so far are gone with the connection
+                $this->killConnection();
+                $this->queryAndSwallowTheFailure();
+            }
+            $this->em()->persist(new TxTestItem(sprintf('after %d', $attempts)));
+        });
+
+        $this->assertSame(2, $attempts);
+        // without the retry "after 1" would be committed alone, by the flush of the outermost call
+        $this->assertEquals(['before 2', 'after 2'], $this->committedLabels());
+    }
+
+    public function testTransactionCallAfterACaughtConnectionLossDoesNotCommitOnItsOwn(): void
+    {
+        $this->requireMySQL();
+
+        $attempts = 0;
+        $committed_by_the_second_call = null;
+        $this->tx_service->transaction(function () use (&$attempts, &$committed_by_the_second_call) {
+            $attempts++;
+            $this->em()->persist(new TxTestItem(sprintf('before %d', $attempts)));
+            $this->em()->flush();
+            if ($attempts === 1) {
+                $this->killConnection();
+                $this->queryAndSwallowTheFailure();
+            }
+            try {
+                $this->tx_service->transaction(function () use ($attempts) {
+                    $this->em()->persist(new TxTestItem(sprintf('second call %d', $attempts)));
+                });
+            } finally {
+                if ($attempts === 1) {
+                    $committed_by_the_second_call = $this->committedLabels();
+                }
+            }
+        });
+
+        $this->assertSame(2, $attempts);
+        $this->assertSame([], $committed_by_the_second_call, 'a root started inside the unfinished one commits on its own');
+        $this->assertEquals(['before 2', 'second call 2'], $this->committedLabels());
+    }
+
+    public function testNestedCallThatCaughtAConnectionLossDoesNotFlush(): void
+    {
+        $this->requireMySQL();
+
+        $attempts = 0;
+        $this->tx_service->transaction(function () use (&$attempts) {
+            $attempts++;
+            $this->em()->persist(new TxTestItem(sprintf('outer before %d', $attempts)));
+            $this->em()->flush();
+            try {
+                $this->tx_service->transaction(function () use ($attempts) {
+                    if ($attempts === 1) {
+                        $this->killConnection();
+                        $this->queryAndSwallowTheFailure();
+                    }
+                    $this->em()->persist(new TxTestItem(sprintf('nested %d', $attempts)));
+                });
+            } catch (\Exception $ex) {
+                // the caller of the nested call catches everything too, and goes on
+            }
+            $this->em()->persist(new TxTestItem(sprintf('outer after %d', $attempts)));
+        });
+
+        $this->assertSame(2, $attempts);
+        $this->assertEquals(['outer before 2', 'nested 2', 'outer after 2'], $this->committedLabels());
+    }
+
+    public function testAfterCommitRegisteredAfterACaughtConnectionLossWaitsForTheRetry(): void
+    {
+        $this->requireMySQL();
+
+        $attempts = 0;
+        $ran = [];
+        $this->tx_service->transaction(function () use (&$attempts, &$ran) {
+            $attempts++;
+            $this->insert(sprintf('attempt %d', $attempts));
+            if ($attempts === 1) {
+                $this->killConnection();
+                $this->queryAndSwallowTheFailure();
+            }
+            $this->tx_service->afterCommit(function () use (&$ran, $attempts) {
+                $ran[] = sprintf('of attempt %d, committed: %s', $attempts, implode(',', $this->committedLabels()));
+            });
+        });
+
+        $this->assertSame(['of attempt 2, committed: attempt 2'], $ran);
+    }
+
+    public function testConnectionLostOnEveryAttemptCommitsNothingAndReachesTheCaller(): void
+    {
+        $this->requireMySQL();
+
+        $attempts = 0;
+        $ex = $this->thrownBy(function () use (&$attempts) {
+            $this->tx_service->transaction(function () use (&$attempts) {
+                $attempts++;
+                $this->em()->persist(new TxTestItem(sprintf('before %d', $attempts)));
+                $this->em()->flush();
+                $this->killConnection();
+                $this->queryAndSwallowTheFailure();
+                $this->em()->persist(new TxTestItem(sprintf('after %d', $attempts)));
+            });
+        });
+
+        $this->assertSame(DoctrineTransactionService::MaxRetries, $attempts);
+        $this->assertNotNull($ex, 'the lost transaction must reach the caller once the retries are used up');
+        $this->assertStringContainsString('lost its transaction', $ex->getMessage());
+        $this->assertSame([], $this->committedLabels());
     }
 
     public function testIsolationLevelIsSetForTheTransaction(): void

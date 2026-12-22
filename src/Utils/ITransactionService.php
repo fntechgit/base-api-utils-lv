@@ -44,6 +44,8 @@ interface ITransactionService
      * Runs a Closure once the outermost active transaction has been committed.
      * If there is no active transaction the Closure runs immediately.
      * If the transaction is rolled back the Closure is discarded.
+     * Only transactions run through this service are tracked: do not register a Closure inside a transaction
+     * opened directly on the connection.
      *
      * @param Closure $callback
      * @return void
