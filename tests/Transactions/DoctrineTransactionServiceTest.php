@@ -1379,6 +1379,34 @@ class DoctrineTransactionServiceTest extends TestCase
         $this->assertSame(DoctrineTransactionService::MaxRetries, $attempts);
     }
 
+    public function testBeginThatFailsOnADeadConnectionReplacesTheManager(): void
+    {
+        [$em, $conn, $registry] = $this->buildMocks(transactionActive: false);
+
+        // doctrine/dbal advances its nesting level before the driver begins: after the failure the
+        // connection reports a transaction that does not exist
+        $conn->shouldReceive('isTransactionActive')->andReturn(false, true);
+        $conn->shouldReceive('beginTransaction')->once()->andThrow(new \LogicException('the begin failed'));
+        $conn->shouldReceive('rollBack')->once()->andThrow(new \LogicException('There is no active transaction'));
+        $registry->shouldReceive('resetManager')->with('default')->once()->andReturn($em);
+        $em->shouldReceive('flush')->never();
+        $conn->shouldReceive('commit')->never();
+
+        $ran = false;
+        $thrown = null;
+        try {
+            $this->service()->transaction(function () use (&$ran) {
+                $ran = true;
+            });
+        } catch (\LogicException $ex) {
+            $thrown = $ex;
+        }
+
+        $this->assertNotNull($thrown, 'the begin failure must reach the caller');
+        $this->assertSame('the begin failed', $thrown->getMessage());
+        $this->assertFalse($ran);
+    }
+
     public function testFailureThrownAfterTheConnectionLostItsTransactionIsNotRetried(): void
     {
         [$em, $conn] = $this->buildMocks(transactionActive: false);

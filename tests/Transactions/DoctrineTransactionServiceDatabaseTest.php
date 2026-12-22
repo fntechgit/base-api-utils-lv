@@ -14,6 +14,8 @@
 
 use Closure;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Event\TransactionBeginEventArgs;
+use Doctrine\DBAL\Events;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\TransactionIsolationLevel;
@@ -145,6 +147,28 @@ final class DoctrineTransactionServiceDatabaseTest extends TestCase
         } catch (\Exception $ex) {
             // caught and ignored
         }
+    }
+
+    /**
+     * A doctrine/dbal 3 onTransactionBegin listener that fails once, when the connection reaches that nesting
+     * level: the begin throws after it opened the level.
+     */
+    private function failTheBeginAtLevel(int $level): void
+    {
+        $listener = new class($level) {
+            public function __construct(private int $level)
+            {
+            }
+
+            public function onTransactionBegin(TransactionBeginEventArgs $args): void
+            {
+                if ($args->getConnection()->getTransactionNestingLevel() === $this->level) {
+                    $this->level = 0;
+                    throw new RuntimeException('the begin listener failed');
+                }
+            }
+        };
+        $this->connection()->getEventManager()->addEventListener(Events::onTransactionBegin, $listener);
     }
 
     public function testRootTransactionCommits(): void
@@ -681,6 +705,42 @@ final class DoctrineTransactionServiceDatabaseTest extends TestCase
             $this->em()->persist(new TxTestItem('next'));
         });
         $this->assertEquals(['next'], $this->committedLabels());
+    }
+
+    public function testBeginThatFailsAfterOpeningTheTransactionLeavesNoneOpen(): void
+    {
+        $this->failTheBeginAtLevel(1);
+
+        $ex = $this->thrownBy(fn() => $this->tx_service->transaction(function () {
+            $this->insert('never');
+        }));
+
+        $this->assertNotNull($ex, 'the begin failure must reach the caller');
+        $this->assertSame('the begin listener failed', $ex->getMessage());
+        $this->assertFalse($this->connection()->isTransactionActive(), 'the transaction the begin opened must be rolled back');
+
+        // with a transaction left open this call would be a nested one, which commits nothing
+        $this->tx_service->transaction(function () {
+            $this->insert('next');
+        });
+        $this->assertEquals(['next'], $this->committedLabels());
+    }
+
+    public function testNestedBeginThatFailsRollsBackTheWholeUnitOfWork(): void
+    {
+        $this->failTheBeginAtLevel(2);
+
+        $ex = $this->thrownBy(fn() => $this->tx_service->transaction(function () {
+            $this->insert('outer');
+            $this->tx_service->transaction(function () {
+                $this->insert('nested');
+            });
+        }));
+
+        $this->assertNotNull($ex, 'the begin failure must reach the caller');
+        $this->assertSame('the begin listener failed', $ex->getMessage());
+        $this->assertFalse($this->connection()->isTransactionActive(), 'the outermost transaction must be rolled back');
+        $this->assertSame([], $this->committedLabels());
     }
 
     public function testIsolationLevelIsSetForTheTransaction(): void

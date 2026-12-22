@@ -417,9 +417,11 @@ final class DoctrineTransactionService implements ITransactionService
 
                 $conn = $em->getConnection();
                 $conn->setTransactionIsolation($isolationLevel);
-                $conn->beginTransaction();
 
                 try {
+                    // Inside the try: DBAL advances its nesting level before the begin can fail (a
+                    // dead connection, a listener that throws), and that level is rolled back below.
+                    $conn->beginTransaction();
                     $this->root_callback_running = true;
                     try {
                         $result = $callback($this);
@@ -557,9 +559,9 @@ final class DoctrineTransactionService implements ITransactionService
         $em   = $this->manager();
         $conn = $em->getConnection();
 
-        $conn->beginTransaction();
-
         try {
+            // inside the try, as in runRootTransaction(): a begin that fails has already opened its level
+            $conn->beginTransaction();
             $result = $callback($this);
             $this->failFastIfEntityManagerClosed($em, 'runNestedTransaction');
             if ($conn->getTransactionNestingLevel() === 0) {
