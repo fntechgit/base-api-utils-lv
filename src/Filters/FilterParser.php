@@ -148,6 +148,11 @@ final class FilterParser
      * @param string $exp
      * @return array
      * @throws FilterParserException
+     *
+     * Values with characters outside the BMP (emoji) are rejected because of the column charsets
+     * of the consuming applications: they connect with a Unicode charset but filter on utf8mb3 or
+     * latin1 columns, where such a comparison fails with MySQL error 1267 (illegal mix of
+     * collations). The rule can be dropped once those columns are utf8mb4.
      */
     public static function filterExpresion(string $exp)
     {
@@ -173,7 +178,7 @@ final class FilterParser
         if (!mb_check_encoding($value, 'UTF-8'))
             throw new FilterParserException(sprintf("Filter by field %s has a value that is not valid UTF-8.", $field));
 
-        // characters outside the BMP (emoji) are not supported
+        // characters outside the BMP (emoji), see the docblock
         if (preg_match('/[\x{10000}-\x{10FFFF}]/u', $value))
             throw new FilterParserException(sprintf("Filter by field %s has a value with unsupported characters.", $field));
 
