@@ -15,6 +15,7 @@
 use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\DeadlockException;
+use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -154,9 +155,9 @@ final class DoctrineTransactionServiceDeadlockTest extends TestCase
     }
 
     /**
-     * Starts the second client and returns its connection id, once it holds the second row and the ones after it.
+     * Starts the second client and returns once it holds the second row and the ones after it.
      */
-    private function startSecondClient(): int
+    private function startSecondClient(): void
     {
         $process = proc_open(
             [PHP_BINARY, __DIR__ . '/deadlock_second_client.php', (string)$this->first_id, (string)$this->second_id, (string)self::MaxWait],
@@ -170,14 +171,13 @@ final class DoctrineTransactionServiceDeadlockTest extends TestCase
         $this->second_client_output = $pipes[1];
 
         $line = $this->nextLineOfSecondClient();
-        if (sscanf($line, 'locked %d', $connection_id) !== 1) {
+        if ($line !== 'locked') {
             $this->fail(sprintf('the second client did not lock its rows: %s', $line));
         }
-        return $connection_id;
     }
 
     /**
-     * The next line the second client prints: "locked <connection id>", then "done", or "failed: <message>".
+     * The next line the second client prints: "locked", then "done", or "failed: <message>".
      */
     private function nextLineOfSecondClient(): string
     {
@@ -191,31 +191,6 @@ final class DoctrineTransactionServiceDeadlockTest extends TestCase
             $this->fail('the second client ended without printing its next line');
         }
         $this->fail(sprintf('the second client printed nothing for %d seconds', self::MaxWait));
-    }
-
-    /**
-     * Returns once the second client is blocked on the row this transaction holds: from then on, asking for a row
-     * it holds closes the cycle.
-     */
-    private function waitUntilSecondClientWaits(int $connection_id): void
-    {
-        $other = $this->registry->newConnection();
-        try {
-            $deadline = microtime(true) + self::MaxWait;
-            do {
-                $state = $other->fetchOne('SELECT trx_state FROM information_schema.innodb_trx WHERE trx_mysql_thread_id = ?', [$connection_id]);
-                if ($state === 'LOCK WAIT') {
-                    return;
-                }
-                usleep(20000);
-            } while (microtime(true) < $deadline);
-        } catch (\Doctrine\DBAL\Exception $ex) {
-            // a failed assertion instead: the service would run the callback again after some of these
-            $this->fail(sprintf('the state of the second client could not be read: %s', $ex->getMessage()));
-        } finally {
-            $other->close();
-        }
-        $this->fail(sprintf('the second client did not wait for the first row in %d seconds', self::MaxWait));
     }
 
     /**
@@ -258,18 +233,32 @@ final class DoctrineTransactionServiceDeadlockTest extends TestCase
      * changes are made on the entities, so the flush of the service is what writes them.
      * On the first attempt the second client makes the lock of the second row fail with a deadlock: MySQL rolls
      * this transaction back, which releases the first row too.
+     * Nothing waits to see the second client blocked. Once it printed "locked" each of the two holds the row the
+     * other one asks for next, so the later of the two requests closes the cycle whichever it is, and MySQL rolls
+     * back the lighter of the two transactions, this one. Do not bring a loop on information_schema.innodb_trx back
+     * for it: MySQL answers that table from a cache which it refreshes only after 100 ms without a read, so a loop
+     * that reads it more often gets its first answer again and again.
      */
     private function changeBothRows(int $attempt): void
     {
         // the wait for a row lock is bounded on both sides
         $this->connection()->executeStatement(sprintf('SET SESSION innodb_lock_wait_timeout = %d', self::MaxWait));
-        $first = $this->em()->find(TxTestItem::class, $this->first_id, LockMode::PESSIMISTIC_WRITE);
-        $first->setLabel('first changed');
-        if ($attempt === 1) {
-            $this->waitUntilSecondClientWaits($this->startSecondClient());
+        try {
+            $first = $this->em()->find(TxTestItem::class, $this->first_id, LockMode::PESSIMISTIC_WRITE);
+            $first->setLabel('first changed');
+            if ($attempt === 1) {
+                $this->startSecondClient();
+            }
+            $second = $this->em()->find(TxTestItem::class, $this->second_id, LockMode::PESSIMISTIC_WRITE);
+            $second->setLabel('second changed');
+        } catch (LockWaitTimeoutException $ex) {
+            // a failed assertion instead: the service would run the callback again, and wait as long each time
+            $this->fail(sprintf(
+                'attempt %d: a row lock was not granted in %d seconds, the second client still holds the row',
+                $attempt,
+                self::MaxWait
+            ));
         }
-        $second = $this->em()->find(TxTestItem::class, $this->second_id, LockMode::PESSIMISTIC_WRITE);
-        $second->setLabel('second changed');
         $this->em()->persist(new TxTestItem('added'));
     }
 

@@ -19,10 +19,10 @@
  *   php deadlock_second_client.php <id of the row the test holds> <first id of the rows this client locks>
  *       <seconds it waits for a row lock, at most>
  *
- * It changes every row from the second id on, prints "locked <its connection id>" and asks for the row the test
- * holds. Those changes make its transaction the heavier one, and MySQL rolls back the lighter transaction of a
- * deadlock: the one of the test. This client then gets the row, rolls its own changes back and prints "done".
- * A failure is printed as "failed: <message>".
+ * It changes every row from the second id on, prints "locked" and asks for the row the test holds. Those changes
+ * make its transaction the heavier one, and MySQL rolls back the lighter transaction of a deadlock, the one of the
+ * test, whichever of the two asked last. This client then gets the row, rolls its own changes back and prints
+ * "done". A failure is printed as "failed: <message>".
  */
 
 use Doctrine\DBAL\DriverManager;
@@ -46,7 +46,7 @@ try {
     $connection->setTransactionIsolation(TransactionIsolationLevel::READ_COMMITTED);
     $connection->beginTransaction();
     $connection->executeStatement("UPDATE tx_test_item SET label = CONCAT(label, ' *') WHERE id >= ?", [$from_id]);
-    fwrite(STDOUT, sprintf("locked %d\n", $connection->fetchOne('SELECT CONNECTION_ID()')));
+    fwrite(STDOUT, "locked\n");
     $connection->fetchOne('SELECT id FROM tx_test_item WHERE id = ? FOR UPDATE', [$held_id]);
     $connection->rollBack();
     fwrite(STDOUT, "done\n");
