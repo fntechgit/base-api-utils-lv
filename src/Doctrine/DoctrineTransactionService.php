@@ -408,6 +408,7 @@ final class DoctrineTransactionService implements ITransactionService
             $em = $this->manager();
             $commitStarted   = false;
             $rollbackFailed  = false;
+            $transactionLost = false;
 
             try {
                 if (!$em->isOpen()) {
@@ -461,6 +462,12 @@ final class DoctrineTransactionService implements ITransactionService
                 } catch (\Throwable $inner) {
                     // the work of this attempt is discarded, so are its post commit actions
                     $this->after_commit_callbacks = [];
+                    // Level 0 before the COMMIT was sent: the connection dropped the transaction this
+                    // attempt opened. Cleanup only (the exception decides the retry): the pair is
+                    // replaced even when the failure is not retried, because DBAL keeps the
+                    // rollback-only flag of a connection it closed and the next transaction on it
+                    // could not commit.
+                    $transactionLost = !$commitStarted && $conn->getTransactionNestingLevel() === 0;
                     $rollbackFailed = !$this->safeRollback($conn, $inner, 'runRootTransaction');
                     // Root only: discard UnitOfWork state so pending persists/changesets
                     // from the failed callback cannot leak into the next transaction on
@@ -524,14 +531,14 @@ final class DoctrineTransactionService implements ITransactionService
 
                 Log::warning("DoctrineTransactionService::runRootTransaction rolling back TX");
                 Log::warning($ex);
-                $this->restoreRegistryAfterFailure($em, $rollbackFailed);
+                $this->restoreRegistryAfterFailure($em, $rollbackFailed || $transactionLost);
                 throw $ex;
             } catch (\Throwable $throwable) {
                 // \Error throwables (TypeError, etc.) are not \Exception and skip the
                 // reconnect handling above, which typehints shouldReconnect(\Exception).
                 // They are never retried, but a callback that closed the EM before
                 // throwing one must still leave a live manager in the registry.
-                $this->restoreRegistryAfterFailure($em, $rollbackFailed);
+                $this->restoreRegistryAfterFailure($em, $rollbackFailed || $transactionLost);
                 throw $throwable;
             }
 

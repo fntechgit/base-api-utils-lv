@@ -1409,10 +1409,12 @@ class DoctrineTransactionServiceTest extends TestCase
 
     public function testFailureThrownAfterTheConnectionLostItsTransactionIsNotRetried(): void
     {
-        [$em, $conn] = $this->buildMocks(transactionActive: false);
+        [$em, $conn, $registry] = $this->buildMocks(transactionActive: false);
 
         $conn->shouldReceive('getTransactionNestingLevel')->andReturn(0);
         $conn->shouldReceive('beginTransaction')->once();
+        // not retried, but the pair whose connection lost the transaction is replaced
+        $registry->shouldReceive('resetManager')->with('default')->once()->andReturn($em);
         $em->shouldReceive('flush')->never();
         $conn->shouldReceive('commit')->never();
 
@@ -1429,6 +1431,21 @@ class DoctrineTransactionServiceTest extends TestCase
 
         $this->assertNotNull($thrown, 'the failure of the callback must reach the caller');
         $this->assertSame(1, $attempts, 'only the lost transaction itself is retried');
+    }
+
+    public function testErrorThrownAfterTheConnectionLostItsTransactionReplacesTheManager(): void
+    {
+        [$em, $conn, $registry] = $this->buildMocks(transactionActive: false);
+
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(0);
+        $conn->shouldReceive('beginTransaction')->once();
+        $registry->shouldReceive('resetManager')->with('default')->once()->andReturn($em);
+
+        $this->expectException(\TypeError::class);
+
+        $this->service()->transaction(function () {
+            throw new \TypeError('not an exception');
+        });
     }
 
     public function testNestedTransactionDoesNotFlushWhenTheConnectionLostItsTransaction(): void

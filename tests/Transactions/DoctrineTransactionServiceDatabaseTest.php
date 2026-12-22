@@ -707,6 +707,34 @@ final class DoctrineTransactionServiceDatabaseTest extends TestCase
         $this->assertEquals(['next'], $this->committedLabels());
     }
 
+    public function testFailureAfterACaughtConnectionLossDoesNotBreakTheNextTransaction(): void
+    {
+        $this->requireMySQL();
+
+        $ex = $this->thrownBy(function () {
+            $this->tx_service->transaction(function () {
+                try {
+                    $this->tx_service->transaction(function () {
+                        throw new RuntimeException('the nested call fails');
+                    });
+                } catch (RuntimeException $caught) {
+                    // caught: the connection is rollback-only from here on
+                }
+                $this->killConnection();
+                $this->queryAndSwallowTheFailure();
+                throw new \UnexpectedValueException('business rule');
+            });
+        });
+        $this->assertInstanceOf(\UnexpectedValueException::class, $ex);
+
+        // doctrine/dbal keeps the rollback-only flag of a connection it closed, so on that same connection
+        // the next transaction could not commit
+        $this->tx_service->transaction(function () {
+            $this->em()->persist(new TxTestItem('next'));
+        });
+        $this->assertEquals(['next'], $this->committedLabels());
+    }
+
     public function testBeginThatFailsAfterOpeningTheTransactionLeavesNoneOpen(): void
     {
         $this->failTheBeginAtLevel(1);
