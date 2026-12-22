@@ -157,7 +157,9 @@ $this->app->singleton(ITransactionService::class, fn($app) => new DoctrineTransa
   connection and resets its nesting level, so the connection reports no transaction in the middle of one.
   The service does not flush then (the ORM would commit the pending changes alone, on the new
   connection): it runs the closure again as a whole, and a `transaction()` call made in that state is
-  refused. A closure that calls `flush()` itself after catching the failure is not covered.
+  refused. Once the retries are used up it raises `services\utils\TransactionLostException`. Any other
+  exception the closure throws after catching the lost connection is not retried: it reaches the caller
+  and nothing is stored. A closure that calls `flush()` itself after catching the failure is not covered.
 - After a failure the entity manager is cleared, and it is replaced in the registry when it was closed
   or its connection broke.
 - `afterCommit($closure)` runs the closure once the outermost transaction committed (at once when there

@@ -1335,8 +1335,8 @@ class DoctrineTransactionServiceTest extends TestCase
     {
         [$em, $conn] = $this->buildMocks(transactionActive: false);
 
-        // attempt 1: 0 at the check before the flush and 0 in the inner catch; attempt 2: the transaction is there
-        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(0, 0, 1);
+        // attempt 1: 0 at the check before the flush; attempt 2: the transaction is there
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(0, 1);
         $conn->shouldReceive('beginTransaction')->twice();
         $em->shouldReceive('flush')->once();
         $conn->shouldReceive('commit')->once();
@@ -1379,6 +1379,30 @@ class DoctrineTransactionServiceTest extends TestCase
         $this->assertSame(DoctrineTransactionService::MaxRetries, $attempts);
     }
 
+    public function testFailureThrownAfterTheConnectionLostItsTransactionIsNotRetried(): void
+    {
+        [$em, $conn] = $this->buildMocks(transactionActive: false);
+
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(0);
+        $conn->shouldReceive('beginTransaction')->once();
+        $em->shouldReceive('flush')->never();
+        $conn->shouldReceive('commit')->never();
+
+        $attempts = 0;
+        $thrown = null;
+        try {
+            $this->service()->transaction(function () use (&$attempts) {
+                $attempts++;
+                throw new \DomainException('business rule');
+            });
+        } catch (\DomainException $ex) {
+            $thrown = $ex;
+        }
+
+        $this->assertNotNull($thrown, 'the failure of the callback must reach the caller');
+        $this->assertSame(1, $attempts, 'only the lost transaction itself is retried');
+    }
+
     public function testNestedTransactionDoesNotFlushWhenTheConnectionLostItsTransaction(): void
     {
         [$em, $conn] = $this->buildMocks(transactionActive: true);
@@ -1401,7 +1425,7 @@ class DoctrineTransactionServiceTest extends TestCase
         // isTransactionActive() stays false, as the connection reports after the loss
         [$em, $conn] = $this->buildMocks(transactionActive: false);
 
-        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(0, 0, 1);
+        $conn->shouldReceive('getTransactionNestingLevel')->andReturn(0, 1);
 
         $ran = 0;
         $ran_inside_the_callback = [];

@@ -246,11 +246,13 @@ final class DoctrineTransactionService implements ITransactionService
      * The connection lost the transaction the outermost call opened (DBAL closed it after a
      * ConnectionLost) and the callback went on. Nothing may be flushed from here on: the ORM would
      * open and commit a transaction of its own on the new connection, a partial commit.
-     * runRootTransaction() treats the attempt as a lost connection and retries the whole unit of work.
+     * The exception is retryable: runRootTransaction() runs the whole unit of work again, as it does
+     * for a ConnectionLost that was not caught. Any other exception thrown after the loss is not
+     * retried and reaches the caller, with nothing flushed.
      */
-    private function transactionLost(string $context): \RuntimeException
+    private function transactionLost(string $context): TransactionLostException
     {
-        return new \RuntimeException(sprintf(
+        return new TransactionLostException(sprintf(
             'DoctrineTransactionService::%s the connection lost its transaction while the outermost '
             . 'transaction was still running (a connection failure was caught and execution continued); '
             . 'nothing was flushed and this attempt cannot be committed.',
@@ -406,7 +408,6 @@ final class DoctrineTransactionService implements ITransactionService
             $em = $this->manager();
             $commitStarted   = false;
             $rollbackFailed  = false;
-            $transactionLost = false;
 
             try {
                 if (!$em->isOpen()) {
@@ -458,10 +459,6 @@ final class DoctrineTransactionService implements ITransactionService
                 } catch (\Throwable $inner) {
                     // the work of this attempt is discarded, so are its post commit actions
                     $this->after_commit_callbacks = [];
-                    // Level 0 before the COMMIT was sent: the connection dropped the transaction this
-                    // attempt opened. Whatever was thrown after that, the attempt ran on a dead
-                    // transaction and is retried as a whole, like an uncaught ConnectionLost.
-                    $transactionLost = !$commitStarted && $conn->getTransactionNestingLevel() === 0;
                     $rollbackFailed = !$this->safeRollback($conn, $inner, 'runRootTransaction');
                     // Root only: discard UnitOfWork state so pending persists/changesets
                     // from the failed callback cannot leak into the next transaction on
@@ -502,7 +499,7 @@ final class DoctrineTransactionService implements ITransactionService
                     );
                 }
 
-                if ($transactionLost || $this->shouldReconnect($ex)) {
+                if ($this->shouldReconnect($ex)) {
                     Log::warning(sprintf(
                         "DoctrineTransactionService::runRootTransaction reconnectable error '%s', retry %d/%d",
                         $ex->getMessage(),

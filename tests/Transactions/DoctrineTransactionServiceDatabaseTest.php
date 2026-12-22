@@ -23,6 +23,7 @@ use PHPUnit\Framework\AssertionFailedError;
 use RuntimeException;
 use services\utils\AmbiguousCommitException;
 use services\utils\DoctrineTransactionService;
+use services\utils\TransactionLostException;
 use Tests\TestCase;
 use Tests\Transactions\Entities\TxTestItem;
 
@@ -650,9 +651,36 @@ final class DoctrineTransactionServiceDatabaseTest extends TestCase
         });
 
         $this->assertSame(DoctrineTransactionService::MaxRetries, $attempts);
-        $this->assertNotNull($ex, 'the lost transaction must reach the caller once the retries are used up');
-        $this->assertStringContainsString('lost its transaction', $ex->getMessage());
+        $this->assertInstanceOf(TransactionLostException::class, $ex, 'the lost transaction must reach the caller once the retries are used up');
         $this->assertSame([], $this->committedLabels());
+    }
+
+    public function testFailureThrownAfterACaughtConnectionLossReachesTheCallerWithoutARetry(): void
+    {
+        $this->requireMySQL();
+
+        $attempts = 0;
+        $ex = $this->thrownBy(function () use (&$attempts) {
+            $this->tx_service->transaction(function () use (&$attempts) {
+                $attempts++;
+                $this->em()->persist(new TxTestItem(sprintf('before %d', $attempts)));
+                $this->em()->flush();
+                $this->killConnection();
+                $this->queryAndSwallowTheFailure();
+                $this->em()->persist(new TxTestItem(sprintf('after %d', $attempts)));
+                throw new \UnexpectedValueException('business rule');
+            });
+        });
+
+        $this->assertInstanceOf(\UnexpectedValueException::class, $ex);
+        $this->assertSame(1, $attempts, 'only the lost transaction itself is retried');
+        $this->assertSame([], $this->committedLabels());
+
+        // the service is usable again
+        $this->tx_service->transaction(function () {
+            $this->em()->persist(new TxTestItem('next'));
+        });
+        $this->assertEquals(['next'], $this->committedLabels());
     }
 
     public function testIsolationLevelIsSetForTheTransaction(): void
