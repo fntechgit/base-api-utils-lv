@@ -53,7 +53,7 @@ final class FilterParser
 
             // check main operator
             $main_op_matches = null;
-            if (preg_match('/^(and|or)\((.*)\)$/i', $filter, $main_op_matches)) {
+            if (preg_match('/^(and|or)\((.*)\)\z/i', $filter, $main_op_matches)) {
                 $ops[] = strtoupper($main_op_matches[1]);
                 $filter = $main_op_matches[2];
             } else {

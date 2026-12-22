@@ -100,4 +100,11 @@ final class FilterParserEncodingTest extends TestCase
         $this->expectException(FilterParserException::class);
         FilterParser::parse("\u{1F600}or(first_name=@Seba)", self::RULES);
     }
+
+    public function testTrailingNewlineAfterMainOperatorWrapperIsRejected(): void
+    {
+        // $ also matches before a final newline; the wrapper has to end the whole filter
+        $this->expectException(FilterParserException::class);
+        FilterParser::parse("or(title==ok)\n", self::RULES);
+    }
 }
