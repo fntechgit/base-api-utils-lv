@@ -47,10 +47,13 @@ final class FilterParser
 
         foreach ($filters as $filter) // parse Main Filters ( 1st grade )
         {
+            // checked on the raw filter, before it is unwrapped and split
+            if (!mb_check_encoding($filter, 'UTF-8'))
+                throw new FilterParserException("Invalid filter format: the filter is not valid UTF-8.");
 
             // check main operator
             $main_op_matches = null;
-            if (preg_match('/(and|or)\((.*)\)/i', $filter, $main_op_matches)) {
+            if (preg_match('/^(and|or)\((.*)\)\z/i', $filter, $main_op_matches)) {
                 $ops[] = strtoupper($main_op_matches[1]);
                 $filter = $main_op_matches[2];
             } else {
@@ -145,9 +148,20 @@ final class FilterParser
      * @param string $exp
      * @return array
      * @throws FilterParserException
+     *
+     * Values with characters outside the BMP (emoji) are rejected because of the column charsets
+     * of the consuming applications: they connect with a Unicode charset but filter on utf8mb3 or
+     * latin1 columns, where such a comparison fails with MySQL error 1267 (illegal mix of
+     * collations). The rule can be dropped once those columns are utf8mb4.
      */
     public static function filterExpresion(string $exp)
     {
+
+        // the messages below echo the expression, so it has to be valid UTF-8 before anything else
+        // (a JSON response cannot encode it otherwise); this also has to run before any preg_match
+        // with the u modifier, which returns false and not 0 on invalid UTF-8
+        if (!mb_check_encoding($exp, 'UTF-8'))
+            throw new FilterParserException("Invalid filter format: the filter is not valid UTF-8.");
 
         Log::debug(sprintf("FilterParser::filterExpresion %s", $exp));
         if (!preg_match('/\[\]|\(\)|>=|<=|<>|==|=\@|\@\@|<|>/i', $exp, $matches))
@@ -156,7 +170,18 @@ final class FilterParser
         $op = $matches[0];
         $operands = explode($op, $exp, 2);
         $field = strtolower(trim($operands[0]));
+        // values are decoded a second time on purpose: a literal + travels as %2B, which the HTTP
+        // client encodes again
         $value = str_replace(['\\,','\\;'], [',',';'], rawurldecode($operands[1]));
+
+        // never echo the value: it may not be valid UTF-8
+        if (!mb_check_encoding($value, 'UTF-8'))
+            throw new FilterParserException(sprintf("Filter by field %s has a value that is not valid UTF-8.", $field));
+
+        // characters outside the BMP (emoji), see the docblock
+        if (preg_match('/[\x{10000}-\x{10FFFF}]/u', $value))
+            throw new FilterParserException(sprintf("Filter by field %s has a value with unsupported characters.", $field));
+
         Log::debug(sprintf("FilterParser::filterExpresion field %s op %s value %s", $field, $op, json_encode($value)));
         return [$field, $op, $value];
     }

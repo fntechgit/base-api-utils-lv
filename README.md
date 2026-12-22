@@ -74,6 +74,14 @@ $filter->apply2Query($query, [
   group is skipped rather than narrowed to the fields that have one. This holds for `apply2Query`
   and `toRawSQL`.
 - Filter values are decoded with `rawurldecode`, so a literal `+` is kept (`john+doe@x.com`).
+- A filter or a decoded value that is not valid UTF-8 is rejected with `utils\FilterParserException`
+  before any query runs, and so is a value with characters outside the BMP (emoji). The second
+  rule is there because the consuming applications filter on `utf8mb3` and `latin1` columns; it
+  can go once those columns are `utf8mb4`.
+- A filter element is joined to the others with AND. Wrapping it in `and(...)` or `or(...)` sets
+  that operator (`or(first_name==John)`). The wrapper has to span the whole element: with anything
+  before or after it, a space included, the element is read as a plain condition, so `or(a==1) `
+  fails as a filter by the field `or(a`.
 - `to_boolean()` is defined only when the application has not defined it.
 
 ## Filter mappings
