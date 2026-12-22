@@ -83,9 +83,21 @@ final class FilterParserEncodingTest extends TestCase
 
     public function testInvalidUtf8OutsideMainOperatorWrapperIsRejected(): void
     {
-        // the and(...) wrapper regex is not end-anchored, so the trailing byte is not part of
-        // the expression that filterExpresion validates
+        // a byte after the and(...) wrapper has to be rejected too
         $this->expectException(FilterParserException::class);
         FilterParser::parse("and(title==ok)\xDA", self::RULES);
+    }
+
+    public function testInvalidUtf8BeforeMainOperatorWrapperIsRejected(): void
+    {
+        // an unanchored wrapper regex drops everything before or( and runs first_name=@Seba
+        $this->expectException(FilterParserException::class);
+        FilterParser::parse('first_name=@%DAor(first_name=@Seba)', self::RULES);
+    }
+
+    public function testEmojiBeforeMainOperatorWrapperIsRejected(): void
+    {
+        $this->expectException(FilterParserException::class);
+        FilterParser::parse("\u{1F600}or(first_name=@Seba)", self::RULES);
     }
 }

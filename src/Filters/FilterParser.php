@@ -47,14 +47,13 @@ final class FilterParser
 
         foreach ($filters as $filter) // parse Main Filters ( 1st grade )
         {
-            // checked on the raw filter: the and(...)/or(...) regex below can leave bytes out of
-            // what reaches filterExpresion
+            // checked on the raw filter, before it is unwrapped and split
             if (!mb_check_encoding($filter, 'UTF-8'))
                 throw new FilterParserException("Invalid filter format: the filter is not valid UTF-8.");
 
             // check main operator
             $main_op_matches = null;
-            if (preg_match('/(and|or)\((.*)\)/i', $filter, $main_op_matches)) {
+            if (preg_match('/^(and|or)\((.*)\)$/i', $filter, $main_op_matches)) {
                 $ops[] = strtoupper($main_op_matches[1]);
                 $filter = $main_op_matches[2];
             } else {
