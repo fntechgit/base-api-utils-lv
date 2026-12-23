@@ -165,14 +165,16 @@ $this->app->singleton(ITransactionService::class, fn($app) => new DoctrineTransa
   refused. Once the retries are used up it raises `services\utils\TransactionLostException`. Any other
   exception the closure throws after catching the lost connection is not retried: it reaches the caller
   and nothing is stored. A closure whose own `flush()` is what fails on the lost connection, and that
-  catches it, is retried as a whole too. A closure that calls `flush()` itself, or writes straight on
-  the connection, after catching the failure is not covered: those writes are stored at once, outside
-  the transaction, and the retry runs them again.
-- Not covered either: an ORM listener that catches a lost connection during the flush of the outermost
-  call and goes on (an `onFlush` listener that queries and catches every exception). The ORM then opens
-  and commits a transaction of its own on the new connection: the pending entities are stored alone,
-  what the closure wrote straight on the connection is lost, and the caller gets a
-  `Doctrine\DBAL\ConnectionException` ("There is no active transaction"), which is not retried. A
+  catches it, is retried as a whole too. A closure that writes straight on the connection
+  after catching the failure is not covered: those writes are stored at once, outside the transaction,
+  and the retry runs them again. A `flush()` it calls after catching the failure stores nothing: it is
+  stopped and the unit of work is retried.
+- An `onFlush` listener that catches a lost connection and goes on (one that queries and catches every
+  exception) does not break the unit of work: the service registers a listener of its own after it, which
+  stops the flush, and the whole unit of work is retried. Not covered: a listener that runs later in the
+  flush (`postPersist`, `preUpdate`) and catches the lost connection. The ORM goes on writing on the new
+  connection, with no transaction: what it writes after the loss is stored alone, and the caller gets a
+  `Doctrine\ORM\OptimisticLockException` ("Commit failed"), which is not retried. A
   listener that queries must let a connection failure propagate.
 - A deadlock that the closure catches is retried as a whole too, on PDO MySQL. MySQL rolls back the whole
   transaction on a deadlock (error 1213) while doctrine/dbal still counts it as open, so a flush would

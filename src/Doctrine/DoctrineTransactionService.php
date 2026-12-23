@@ -19,6 +19,7 @@ use Doctrine\DBAL\Exception\ConnectionLost;
 use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\TransactionIsolationLevel;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Events as OrmEvents;
 use Doctrine\Persistence\ManagerRegistry;
 use ErrorException;
 use Exception;
@@ -473,6 +474,7 @@ final class DoctrineTransactionService implements ITransactionService
                     // dead connection, a listener that throws), and that level is rolled back below.
                     $conn->beginTransaction();
                     $this->root_callback_running = true;
+                    $flushGuard = $this->addFlushGuard($em, $conn);
                     try {
                         $result = $callback($this);
                         // Before the closed manager check: a flush of the closure that failed on a
@@ -486,6 +488,7 @@ final class DoctrineTransactionService implements ITransactionService
                     } finally {
                         // off before the COMMIT: DBAL tells its commit listeners with no transaction open
                         $this->root_callback_running = false;
+                        $em->getEventManager()->removeEventListener(OrmEvents::onFlush, $flushGuard);
                     }
                     // A rollback-only connection can never commit: DBAL throws
                     // ConnectionException::commitFailedRollbackOnly() client-side,
@@ -663,5 +666,40 @@ final class DoctrineTransactionService implements ITransactionService
                 }
             }
         }
+    }
+
+    /**
+     * Registers an onFlush listener that stops a flush when the connection lost the transaction of
+     * this attempt, so the whole unit of work is retried. It runs after the listeners the application
+     * registered before the attempt: one of them that swallowed the failure of a lost connection would
+     * otherwise let the ORM open and commit a transaction of its own on the new connection, with the
+     * pending entities alone. It watches every flush of the attempt, those the closure calls included.
+     *
+     * @return object the listener, removed when the flush of the attempt is over
+     */
+    private function addFlushGuard($em, $conn): object
+    {
+        $guard = new class($conn, function () {
+            return $this->transactionLost('onFlush');
+        }) {
+            private $conn;
+            private $lost;
+
+            public function __construct($conn, Closure $lost)
+            {
+                $this->conn = $conn;
+                $this->lost = $lost;
+            }
+
+            public function onFlush($args): void
+            {
+                if ($this->conn->getTransactionNestingLevel() === 0) {
+                    throw ($this->lost)();
+                }
+            }
+        };
+        $em->getEventManager()->addEventListener(OrmEvents::onFlush, $guard);
+
+        return $guard;
     }
 }

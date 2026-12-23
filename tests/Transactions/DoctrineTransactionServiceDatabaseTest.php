@@ -786,6 +786,74 @@ final class DoctrineTransactionServiceDatabaseTest extends TestCase
         $this->assertSame([], $this->committedLabels());
     }
 
+    public function testConnectionLostAndSwallowedByAFlushListenerRetriesTheWholeUnitOfWork(): void
+    {
+        $this->requireMySQL();
+
+        // the listener loses the connection, swallows the failure and lets the flush go on
+        $this->onTheNextFlush(function () {
+            $this->killConnection();
+            $this->queryAndSwallowTheFailure();
+        });
+
+        $attempts = 0;
+        $ex = $this->thrownBy(function () use (&$attempts) {
+            $this->tx_service->transaction(function () use (&$attempts) {
+                $attempts++;
+                $this->insert('direct');
+                $this->em()->persist(new TxTestItem('pending'));
+            });
+        });
+
+        $labels = $this->committedLabels();
+        sort($labels);
+        $this->assertSame(
+            ['thrown' => null, 'attempts' => 2, 'committed' => ['direct', 'pending']],
+            ['thrown' => $ex === null ? null : get_class($ex), 'attempts' => $attempts, 'committed' => $labels],
+            'the ORM committed the pending entities alone on the connection the listener reopened'
+        );
+    }
+
+    public function testConnectionLostAndSwallowedByAFlushListenerDuringAFlushOfTheClosureRetriesTheWholeUnitOfWork(): void
+    {
+        $this->requireMySQL();
+
+        $this->onTheNextFlush(function () {
+            $this->killConnection();
+            $this->queryAndSwallowTheFailure();
+        });
+
+        $attempts = 0;
+        $this->tx_service->transaction(function () use (&$attempts) {
+            $attempts++;
+            $this->em()->persist(new TxTestItem('pending ' . $attempts));
+            $this->em()->flush();
+            $this->insert('direct ' . $attempts);
+        });
+
+        $this->assertSame(2, $attempts);
+        $this->assertEquals(['pending 2', 'direct 2'], $this->committedLabels());
+    }
+
+    public function testFlushOfTheClosureAfterItSwallowedAConnectionLossStoresNothingAndIsRetried(): void
+    {
+        $this->requireMySQL();
+
+        $attempts = 0;
+        $this->tx_service->transaction(function () use (&$attempts) {
+            $attempts++;
+            $this->em()->persist(new TxTestItem('pending ' . $attempts));
+            if ($attempts === 1) {
+                $this->killConnection();
+                $this->queryAndSwallowTheFailure();
+            }
+            $this->em()->flush();
+        });
+
+        $this->assertSame(2, $attempts);
+        $this->assertEquals(['pending 2'], $this->committedLabels(), 'the flush stored the entity alone, outside the transaction');
+    }
+
     public function testConnectionLostDuringAFlushOfTheClosureAndCaughtRetriesTheWholeUnitOfWork(): void
     {
         $this->requireMySQL();

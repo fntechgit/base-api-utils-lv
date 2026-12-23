@@ -107,6 +107,7 @@ class DoctrineTransactionServiceTest extends TestCase
 
         $em = Mockery::mock(EntityManagerInterface::class);
         $em->shouldReceive('getConnection')->andReturn($conn)->byDefault();
+        $em->shouldReceive('getEventManager')->andReturn(new \Doctrine\Common\EventManager())->byDefault();
         $em->shouldReceive('isOpen')->andReturn(true)->byDefault();
         $em->shouldReceive('flush')->byDefault();
         $em->shouldReceive('clear')->byDefault();
@@ -219,6 +220,7 @@ class DoctrineTransactionServiceTest extends TestCase
 
         $em = Mockery::mock(EntityManagerInterface::class);
         $em->shouldReceive('getConnection')->andReturn($conn)->byDefault();
+        $em->shouldReceive('getEventManager')->andReturn(new \Doctrine\Common\EventManager())->byDefault();
         $em->shouldReceive('isOpen')->andReturn(true)->byDefault();
         $em->shouldReceive('flush')->byDefault();
         $em->shouldReceive('clear')->byDefault();
@@ -259,6 +261,7 @@ class DoctrineTransactionServiceTest extends TestCase
 
         $em = Mockery::mock(EntityManagerInterface::class);
         $em->shouldReceive('getConnection')->andReturn($conn)->byDefault();
+        $em->shouldReceive('getEventManager')->andReturn(new \Doctrine\Common\EventManager())->byDefault();
         $em->shouldReceive('isOpen')->andReturn(true)->byDefault();
         $em->shouldReceive('flush')->byDefault();
         $em->shouldReceive('clear')->atLeast()->once(); // destructive recovery (also cleared by the root inner catch)
@@ -305,6 +308,7 @@ class DoctrineTransactionServiceTest extends TestCase
 
         $em = Mockery::mock(EntityManagerInterface::class);
         $em->shouldReceive('getConnection')->andReturn($conn)->byDefault();
+        $em->shouldReceive('getEventManager')->andReturn(new \Doctrine\Common\EventManager())->byDefault();
         $em->shouldReceive('isOpen')->andReturn(false); // closed
 
         $registry = Mockery::mock(ManagerRegistry::class);
@@ -496,6 +500,7 @@ class DoctrineTransactionServiceTest extends TestCase
 
         $em = Mockery::mock(EntityManagerInterface::class);
         $em->shouldReceive('getConnection')->andReturn($conn)->byDefault();
+        $em->shouldReceive('getEventManager')->andReturn(new \Doctrine\Common\EventManager())->byDefault();
         $em->shouldReceive('isOpen')->andReturn(true)->byDefault();
         $em->shouldReceive('flush')->byDefault();
         $em->shouldReceive('clear')->byDefault();
@@ -560,6 +565,7 @@ class DoctrineTransactionServiceTest extends TestCase
 
         $em = Mockery::mock(EntityManagerInterface::class);
         $em->shouldReceive('getConnection')->andReturn($conn)->byDefault();
+        $em->shouldReceive('getEventManager')->andReturn(new \Doctrine\Common\EventManager())->byDefault();
         $em->shouldReceive('isOpen')->andReturn(true)->byDefault();
         $em->shouldReceive('flush')->byDefault();
         $em->shouldReceive('clear')->never(); // inner must NOT clear EM
@@ -620,6 +626,7 @@ class DoctrineTransactionServiceTest extends TestCase
 
         $em = Mockery::mock(EntityManagerInterface::class);
         $em->shouldReceive('getConnection')->andReturn($conn)->byDefault();
+        $em->shouldReceive('getEventManager')->andReturn(new \Doctrine\Common\EventManager())->byDefault();
         $em->shouldReceive('isOpen')->andReturn(true)->byDefault();
         $em->shouldReceive('flush')->byDefault();
         $em->shouldReceive('clear')->byDefault();
@@ -689,6 +696,7 @@ class DoctrineTransactionServiceTest extends TestCase
 
         $em = Mockery::mock(EntityManagerInterface::class);
         $em->shouldReceive('getConnection')->andReturn($conn)->byDefault();
+        $em->shouldReceive('getEventManager')->andReturn(new \Doctrine\Common\EventManager())->byDefault();
         $em->shouldReceive('isOpen')->andReturn(true)->byDefault();
         $em->shouldReceive('flush')->byDefault();
         $em->shouldReceive('clear')->byDefault();
@@ -748,6 +756,7 @@ class DoctrineTransactionServiceTest extends TestCase
         $flushCount = 0;
         $em = Mockery::mock(EntityManagerInterface::class);
         $em->shouldReceive('getConnection')->andReturn($conn)->byDefault();
+        $em->shouldReceive('getEventManager')->andReturn(new \Doctrine\Common\EventManager())->byDefault();
         $em->shouldReceive('isOpen')->andReturn(true)->byDefault();
         $em->shouldReceive('flush')->andReturnUsing(function () use (&$flushCount) {
             $flushCount++;
@@ -808,6 +817,7 @@ class DoctrineTransactionServiceTest extends TestCase
 
         $em = Mockery::mock(EntityManagerInterface::class);
         $em->shouldReceive('getConnection')->andReturn($conn)->byDefault();
+        $em->shouldReceive('getEventManager')->andReturn(new \Doctrine\Common\EventManager())->byDefault();
         $em->shouldReceive('isOpen')->andReturn(true)->byDefault();
         $em->shouldReceive('flush')->byDefault();
         $em->shouldReceive('clear')->byDefault();
@@ -868,6 +878,7 @@ class DoctrineTransactionServiceTest extends TestCase
 
         $em = Mockery::mock(EntityManagerInterface::class);
         $em->shouldReceive('getConnection')->andReturn($conn)->byDefault();
+        $em->shouldReceive('getEventManager')->andReturn(new \Doctrine\Common\EventManager())->byDefault();
         $em->shouldReceive('isOpen')->andReturn(true)->byDefault();
         $em->shouldReceive('flush')->byDefault();
         $em->shouldReceive('clear')->byDefault();
@@ -932,6 +943,7 @@ class DoctrineTransactionServiceTest extends TestCase
 
         $em = Mockery::mock(EntityManagerInterface::class);
         $em->shouldReceive('getConnection')->andReturn($conn)->byDefault();
+        $em->shouldReceive('getEventManager')->andReturn(new \Doctrine\Common\EventManager())->byDefault();
         $em->shouldReceive('isOpen')->andReturn(true)->byDefault();
         $em->shouldReceive('flush')->never();
         $em->shouldReceive('clear')->byDefault();
@@ -1053,6 +1065,7 @@ class DoctrineTransactionServiceTest extends TestCase
 
         $em = Mockery::mock(EntityManagerInterface::class);
         $em->shouldReceive('getConnection')->andReturn($conn)->byDefault();
+        $em->shouldReceive('getEventManager')->andReturn(new \Doctrine\Common\EventManager())->byDefault();
         $em->shouldReceive('isOpen')->andReturn(true);
         $em->shouldReceive('flush')->never();
         $em->shouldReceive('clear')->once();
@@ -1116,6 +1129,7 @@ class DoctrineTransactionServiceTest extends TestCase
 
         $em = Mockery::mock(EntityManagerInterface::class);
         $em->shouldReceive('getConnection')->andReturn($conn)->byDefault();
+        $em->shouldReceive('getEventManager')->andReturn(new \Doctrine\Common\EventManager())->byDefault();
         $em->shouldReceive('isOpen')->andReturn(true);
         // Empty changeset: flush() returns without touching the connection.
         $em->shouldReceive('flush')->once();
@@ -1176,6 +1190,7 @@ class DoctrineTransactionServiceTest extends TestCase
 
         $em = Mockery::mock(EntityManagerInterface::class);
         $em->shouldReceive('getConnection')->andReturn($conn)->byDefault();
+        $em->shouldReceive('getEventManager')->andReturn(new \Doctrine\Common\EventManager())->byDefault();
         // Stays open throughout: a business error is not a flush failure
         $em->shouldReceive('isOpen')->andReturn(true);
         $em->shouldReceive('flush')->never();
@@ -1238,12 +1253,14 @@ class DoctrineTransactionServiceTest extends TestCase
 
         $em = Mockery::mock(EntityManagerInterface::class);
         $em->shouldReceive('getConnection')->andReturn($conn)->byDefault();
+        $em->shouldReceive('getEventManager')->andReturn(new \Doctrine\Common\EventManager())->byDefault();
         $em->shouldReceive('isOpen')->andReturn(false); // EM is closed
         $em->shouldReceive('flush')->byDefault();
         $em->shouldReceive('clear')->byDefault();
         $em->shouldReceive('close')->byDefault();
 
         $freshEm = Mockery::mock(EntityManagerInterface::class);
+        $freshEm->shouldReceive('getEventManager')->andReturn(new \Doctrine\Common\EventManager())->byDefault();
         $freshEm->shouldReceive('getConnection')->andReturn($conn)->byDefault();
         $freshEm->shouldReceive('isOpen')->andReturn(true);
         $freshEm->shouldReceive('flush')->once();
@@ -1285,6 +1302,7 @@ class DoctrineTransactionServiceTest extends TestCase
 
         $em = Mockery::mock(EntityManagerInterface::class);
         $em->shouldReceive('getConnection')->andReturn($conn)->byDefault();
+        $em->shouldReceive('getEventManager')->andReturn(new \Doctrine\Common\EventManager())->byDefault();
         $em->shouldReceive('isOpen')->andReturn(true)->byDefault();
         $em->shouldReceive('flush')->never();
         $em->shouldReceive('clear')->once(); // the UoW discard under test
@@ -1326,6 +1344,7 @@ class DoctrineTransactionServiceTest extends TestCase
 
         $em = Mockery::mock(EntityManagerInterface::class);
         $em->shouldReceive('getConnection')->andReturn($conn)->byDefault();
+        $em->shouldReceive('getEventManager')->andReturn(new \Doctrine\Common\EventManager())->byDefault();
         // true: transaction() routing check; true: loop-top open check; false: post-callback
         // fail-fast check (repeats false so the closed-EM resetManager branch in the outer
         // catch fires too)
@@ -1399,6 +1418,7 @@ class DoctrineTransactionServiceTest extends TestCase
 
         $em = Mockery::mock(EntityManagerInterface::class);
         $em->shouldReceive('getConnection')->andReturn($conn)->byDefault();
+        $em->shouldReceive('getEventManager')->andReturn(new \Doctrine\Common\EventManager())->byDefault();
         // true: transaction() routing check; true: loop-top check; false: closed-EM
         // recovery check in the outer catch
         $em->shouldReceive('isOpen')->andReturn(true, true, false);
