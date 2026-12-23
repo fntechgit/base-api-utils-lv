@@ -183,13 +183,16 @@ $this->app->singleton(ITransactionService::class, fn($app) => new DoctrineTransa
   is gone the call does not flush: a nested call raises `TransactionLostException`, and the outermost call
   runs the closure again as a whole. When the caller of a nested call is the one that caught the deadlock,
   the connection is rollback-only: nothing is flushed, and the failure reaches the caller without a retry.
-  The check costs one `DO 0` round trip per `transaction()` call, nested calls included. Other drivers are
-  not asked.
-- Two cases stay open. What the closure writes itself after catching the deadlock (its own `flush()`, a
-  statement sent straight on the connection) is stored at once and the retry runs it again, as after a
-  lost connection. And a lock wait timeout (error 1205) that the closure catches is not detected: MySQL
-  rolls back that statement alone and keeps the transaction open, so the rest of the unit of work is
-  flushed and committed, with no error.
+  The listener of the service asks again inside every flush, after the `onFlush` listeners registered
+  before the call. So one of them that catches a deadlock is retried as a whole too, and a `flush()` the
+  closure calls after catching the deadlock stores nothing.
+  The check costs two `DO 0` round trips per `transaction()` call, nested calls included (one before its
+  flush, one inside it), and one for each `flush()` the closure calls. Other drivers are not asked.
+- Two cases stay open. A statement the closure sends straight on the connection after catching the
+  deadlock is stored at once and the retry runs it again, as after a lost connection. And a lock wait
+  timeout (error 1205) that the closure catches is not detected: MySQL rolls back that statement alone
+  and keeps the transaction open, so the rest of the unit of work is flushed and committed, with no
+  error.
 - After a failure the entity manager is cleared, and it is replaced in the registry when it was closed
   or its connection broke.
 - `afterCommit($closure)` runs the closure once the outermost transaction committed (at once when there

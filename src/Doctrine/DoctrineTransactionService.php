@@ -316,7 +316,7 @@ final class DoctrineTransactionService implements ITransactionService
      *    PDO learns that from the next successful statement, hence the DO 0 before asking it. This is
      *    retried like a lost connection: runRootTransaction() runs the whole unit of work again.
      * Only PDO MySQL is asked, at the cost of one DO 0 round trip per transaction() call, nested calls
-     * included.
+     * included, and one more inside each flush: see addFlushGuard().
      * Not detected: a lock wait timeout (1205) that the callback caught. MySQL rolls back that statement
      * alone and keeps the transaction open, so the rest of the unit of work is flushed and committed.
      *
@@ -674,28 +674,32 @@ final class DoctrineTransactionService implements ITransactionService
      * registered before the attempt: one of them that swallowed the failure of a lost connection would
      * otherwise let the ORM open and commit a transaction of its own on the new connection, with the
      * pending entities alone. It watches every flush of the attempt, those the closure calls included.
+     * It asks failFastIfTransactionIsGone() as well, for a deadlock that one of those listeners swallowed,
+     * or that the closure caught before a flush of its own: MySQL rolled the transaction back, DBAL still
+     * counts it as open, and the flush would store its rows at once. The check the service makes before
+     * its own flush sees neither: the listeners run after it, and it does not run before a flush of the
+     * closure.
      *
      * @return object the listener, removed when the flush of the attempt is over
      */
     private function addFlushGuard($em, $conn): object
     {
-        $guard = new class($conn, function () {
-            return $this->transactionLost('onFlush');
+        $guard = new class(function () use ($conn) {
+            if ($conn->getTransactionNestingLevel() === 0) {
+                throw $this->transactionLost('onFlush');
+            }
+            $this->failFastIfTransactionIsGone($conn, 'onFlush');
         }) {
-            private $conn;
-            private $lost;
+            private $check;
 
-            public function __construct($conn, Closure $lost)
+            public function __construct(Closure $check)
             {
-                $this->conn = $conn;
-                $this->lost = $lost;
+                $this->check = $check;
             }
 
             public function onFlush($args): void
             {
-                if ($this->conn->getTransactionNestingLevel() === 0) {
-                    throw ($this->lost)();
-                }
+                ($this->check)();
             }
         };
         $em->getEventManager()->addEventListener(OrmEvents::onFlush, $guard);

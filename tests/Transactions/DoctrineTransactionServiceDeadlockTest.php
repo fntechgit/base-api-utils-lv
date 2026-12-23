@@ -18,6 +18,7 @@ use Doctrine\DBAL\Exception\DeadlockException;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Events as OrmEvents;
 use Doctrine\ORM\Tools\SchemaTool;
 use PHPUnit\Framework\AssertionFailedError;
 use services\utils\AmbiguousCommitException;
@@ -262,6 +263,46 @@ final class DoctrineTransactionServiceDeadlockTest extends TestCase
         $this->em()->persist(new TxTestItem('added'));
     }
 
+    /**
+     * An ORM onFlush listener of the application, registered before the call, so it runs before the one of the
+     * service. During the next flush it asks for the lock of the second row, which the second client holds by then,
+     * and catches the deadlock: a listener that queries and catches every exception.
+     */
+    private function lockTheSecondRowOnTheNextFlush(int &$deadlocks): void
+    {
+        $work = function () use (&$deadlocks) {
+            $this->startSecondClient();
+            try {
+                $this->connection()->fetchOne(
+                    sprintf('SELECT id FROM %s WHERE id = ? FOR UPDATE', self::Table),
+                    [$this->second_id]
+                );
+            } catch (DeadlockException $ex) {
+                $deadlocks++;
+            } catch (LockWaitTimeoutException $ex) {
+                $this->fail(sprintf(
+                    'the lock of the second row was not granted in %d seconds, the second client still holds it',
+                    self::MaxWait
+                ));
+            }
+        };
+        $listener = new class($work) {
+            public function __construct(private ?Closure $work)
+            {
+            }
+
+            public function onFlush($args): void
+            {
+                $work = $this->work;
+                $this->work = null;
+                if ($work !== null) {
+                    $work();
+                }
+            }
+        };
+        $this->em()->getEventManager()->addEventListener(OrmEvents::onFlush, $listener);
+    }
+
     public function testDeadlockCaughtByTheRootCallbackRetriesTheWholeUnitOfWork(): void
     {
         $attempts = 0;
@@ -346,6 +387,58 @@ final class DoctrineTransactionServiceDeadlockTest extends TestCase
         $this->assertOneDeadlockWasCaught($deadlocks, $thrown);
         // without the retry "outer 1" and "first changed" are stored, by the flush of the nested call
         $this->assertEquals(['first changed', 'second changed', 'outer 2', 'added'], $this->committedLabels());
+        $this->assertNull($thrown);
+        $this->assertSame(2, $attempts);
+    }
+
+    public function testDeadlockCaughtByAnOnFlushListenerRetriesTheWholeUnitOfWork(): void
+    {
+        $attempts = 0;
+        $deadlocks = 0;
+        $this->lockTheSecondRowOnTheNextFlush($deadlocks);
+
+        $thrown = $this->thrownBy(function () use (&$attempts) {
+            $this->tx_service->transaction(function () use (&$attempts) {
+                $attempts++;
+                // the wait for a row lock is bounded on both sides
+                $this->connection()->executeStatement(sprintf('SET SESSION innodb_lock_wait_timeout = %d', self::MaxWait));
+                // written at once, inside the transaction: it keeps the first row locked until the commit
+                $this->connection()->update(self::Table, ['label' => 'first changed'], ['id' => $this->first_id]);
+                $this->em()->persist(new TxTestItem('added'));
+            });
+        });
+
+        $this->assertOneDeadlockWasCaught($deadlocks, $thrown);
+        // without the check of the listener of the service the flush goes on: "added" is stored alone, and the
+        // change of the first row, which MySQL rolled back, is lost
+        $this->assertEquals(['first changed', 'second', 'added'], $this->committedLabels());
+        $this->assertNull($thrown);
+        $this->assertSame(2, $attempts);
+    }
+
+    public function testFlushOfTheCallbackAfterACaughtDeadlockStoresNothingAndTheUnitOfWorkIsRetried(): void
+    {
+        $attempts = 0;
+        $deadlocks = 0;
+
+        $thrown = $this->thrownBy(function () use (&$attempts, &$deadlocks) {
+            $this->tx_service->transaction(function () use (&$attempts, &$deadlocks) {
+                $attempts++;
+                try {
+                    $this->changeBothRows($attempts);
+                } catch (DeadlockException $ex) {
+                    // a callback that catches the deadlock and writes what it has
+                    $deadlocks++;
+                    $this->em()->persist(new TxTestItem(sprintf('after the deadlock %d', $attempts)));
+                    $this->em()->flush();
+                }
+            });
+        });
+
+        $this->assertOneDeadlockWasCaught($deadlocks, $thrown);
+        // without the check of the listener of the service that flush stores "first changed" and
+        // "after the deadlock 1" at once, outside any transaction, and the retry does not undo them
+        $this->assertEquals(['first changed', 'second changed', 'added'], $this->committedLabels());
         $this->assertNull($thrown);
         $this->assertSame(2, $attempts);
     }
