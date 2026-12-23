@@ -113,7 +113,8 @@ final class DoctrineTransactionService implements ITransactionService
     private $after_commit_callbacks = [];
 
     /**
-     * True while the callback of the outermost transaction() call is running.
+     * True while the callback of the outermost transaction() call is running, and during the flush
+     * that follows it: the listeners of that flush can call transaction() and afterCommit() too.
      * The connection cannot answer that by itself: DBAL closes a lost connection and resets its
      * nesting level, so after a caught ConnectionLost it reports no transaction in the middle of one.
      * @var bool
@@ -474,15 +475,18 @@ final class DoctrineTransactionService implements ITransactionService
                     $this->root_callback_running = true;
                     try {
                         $result = $callback($this);
+                        // Before the closed manager check: a flush of the closure that failed on a
+                        // lost connection closes the manager too, and that attempt is retried.
+                        if ($conn->getTransactionNestingLevel() === 0) {
+                            throw $this->transactionLost('runRootTransaction');
+                        }
+                        $this->failFastIfEntityManagerClosed($em, 'runRootTransaction');
+                        $this->failFastIfTransactionIsGone($conn, 'runRootTransaction');
+                        $em->flush();
                     } finally {
+                        // off before the COMMIT: DBAL tells its commit listeners with no transaction open
                         $this->root_callback_running = false;
                     }
-                    $this->failFastIfEntityManagerClosed($em, 'runRootTransaction');
-                    if ($conn->getTransactionNestingLevel() === 0) {
-                        throw $this->transactionLost('runRootTransaction');
-                    }
-                    $this->failFastIfTransactionIsGone($conn, 'runRootTransaction');
-                    $em->flush();
                     // A rollback-only connection can never commit: DBAL throws
                     // ConnectionException::commitFailedRollbackOnly() client-side,
                     // BEFORE the COMMIT is ever sent to the server. The check before
@@ -621,10 +625,10 @@ final class DoctrineTransactionService implements ITransactionService
             // inside the try, as in runRootTransaction(): a begin that fails has already opened its level
             $conn->beginTransaction();
             $result = $callback($this);
-            $this->failFastIfEntityManagerClosed($em, 'runNestedTransaction');
             if ($conn->getTransactionNestingLevel() === 0) {
                 throw $this->transactionLost('runNestedTransaction');
             }
+            $this->failFastIfEntityManagerClosed($em, 'runNestedTransaction');
             $this->failFastIfTransactionIsGone($conn, 'runNestedTransaction');
             $em->flush();
             $conn->commit();

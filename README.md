@@ -153,15 +153,27 @@ $this->app->singleton(ITransactionService::class, fn($app) => new DoctrineTransa
   times. A COMMIT that fails after it was sent is not retried: it raises
   `services\utils\AmbiguousCommitException`, with the driver exception as the previous one, because the
   transaction may be durable.
+- So the closure can run more than once, and each retry runs it on a new entity manager. Load the
+  entities it changes inside the closure (by id). An entity loaded outside it, and captured with `use`,
+  belongs to the entity manager the retry discarded: the second run changes an object the new one does
+  not know, the flush writes nothing and the call returns with no error. Effects that cannot run twice
+  (a mail, a queued job, a call to another service) go in `afterCommit()`.
 - The same happens when the closure catches the lost connection and goes on. doctrine/dbal closes a lost
   connection and resets its nesting level, so the connection reports no transaction in the middle of one.
   The service does not flush then (the ORM would commit the pending changes alone, on the new
   connection): it runs the closure again as a whole, and a `transaction()` call made in that state is
   refused. Once the retries are used up it raises `services\utils\TransactionLostException`. Any other
   exception the closure throws after catching the lost connection is not retried: it reaches the caller
-  and nothing is stored. A closure that calls `flush()` itself, or writes straight on the connection,
-  after catching the failure is not covered: those writes are stored at once, outside the transaction,
-  and the retry runs them again.
+  and nothing is stored. A closure whose own `flush()` is what fails on the lost connection, and that
+  catches it, is retried as a whole too. A closure that calls `flush()` itself, or writes straight on
+  the connection, after catching the failure is not covered: those writes are stored at once, outside
+  the transaction, and the retry runs them again.
+- Not covered either: an ORM listener that catches a lost connection during the flush of the outermost
+  call and goes on (an `onFlush` listener that queries and catches every exception). The ORM then opens
+  and commits a transaction of its own on the new connection: the pending entities are stored alone,
+  what the closure wrote straight on the connection is lost, and the caller gets a
+  `Doctrine\DBAL\ConnectionException` ("There is no active transaction"), which is not retried. A
+  listener that queries must let a connection failure propagate.
 - A deadlock that the closure catches is retried as a whole too, on PDO MySQL. MySQL rolls back the whole
   transaction on a deadlock (error 1213) while doctrine/dbal still counts it as open, so a flush would
   store its rows at once, outside any transaction. Right before each flush the service sends `DO 0` and
@@ -179,8 +191,9 @@ $this->app->singleton(ITransactionService::class, fn($app) => new DoctrineTransa
 - After a failure the entity manager is cleared, and it is replaced in the registry when it was closed
   or its connection broke.
 - `afterCommit($closure)` runs the closure once the outermost transaction committed (at once when there
-  is no transaction). A rollback, or a retry, drops it. A closure that throws is logged and does not fail
-  the transaction, which is already committed.
+  is no transaction). A rollback, or a retry, drops it, also when a listener registered it while the
+  outermost call was flushing. A closure that throws is logged and does not fail the
+  transaction, which is already committed.
 - The service tracks only the transactions it runs. A transaction opened directly on the connection is
   not tracked: `afterCommit()` closures registered inside one are not tied to its commit or rollback.
 

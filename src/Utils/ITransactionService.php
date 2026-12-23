@@ -27,7 +27,13 @@ interface ITransactionService
      * A call made while a transaction is already open runs inside it, on a DBAL nesting level: only the
      * outermost call commits, or rolls back, the whole unit of work.
      *
-     * @param Closure $callback receives this service
+     * The Closure can run more than once: after a failure that is retried, the outermost call runs it again
+     * as a whole, on a new entity manager. Load the entities it changes inside the Closure (by id): an entity
+     * loaded outside it belongs to the entity manager the retry discarded, so the second run changes an
+     * object the new one does not know, nothing is written and the call returns with no error. For the same
+     * reason the Closure must not have effects that cannot run twice; those go in afterCommit().
+     *
+     * @param Closure $callback receives this service; can run more than once
      * @param int|TransactionIsolationLevel $isolationLevel isolation level of the outermost transaction, a
      *        TransactionIsolationLevel constant of the installed doctrine/dbal (an int on 3.x, an enum case on 4.x);
      *        ignored by a call made inside an open transaction

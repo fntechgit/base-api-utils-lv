@@ -15,11 +15,14 @@
 use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Event\TransactionBeginEventArgs;
+use Doctrine\DBAL\Event\TransactionCommitEventArgs;
 use Doctrine\DBAL\Events;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\TransactionIsolationLevel;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Event\OnFlushEventArgs;
+use Doctrine\ORM\Events as OrmEvents;
 use Doctrine\ORM\Tools\SchemaTool;
 use PHPUnit\Framework\AssertionFailedError;
 use RuntimeException;
@@ -147,6 +150,28 @@ final class DoctrineTransactionServiceDatabaseTest extends TestCase
         } catch (\Exception $ex) {
             // caught and ignored
         }
+    }
+
+    /**
+     * An ORM onFlush listener that runs the work once, during the next flush that has changes to store.
+     */
+    private function onTheNextFlush(Closure $work): void
+    {
+        $listener = new class($work) {
+            public function __construct(private ?Closure $work)
+            {
+            }
+
+            public function onFlush(OnFlushEventArgs $args): void
+            {
+                $work = $this->work;
+                $this->work = null;
+                if ($work !== null) {
+                    $work();
+                }
+            }
+        };
+        $this->em()->getEventManager()->addEventListener(OrmEvents::onFlush, $listener);
     }
 
     /**
@@ -733,6 +758,146 @@ final class DoctrineTransactionServiceDatabaseTest extends TestCase
             $this->em()->persist(new TxTestItem('next'));
         });
         $this->assertEquals(['next'], $this->committedLabels());
+    }
+
+    public function testAfterCommitRegisteredByAFlushListenerThatCaughtAConnectionLossIsNotRun(): void
+    {
+        $this->requireMySQL();
+
+        $ran = [];
+        // the listener runs inside the flush of the outermost call, once its closure has returned
+        $this->onTheNextFlush(function () use (&$ran) {
+            $this->killConnection();
+            $this->queryAndSwallowTheFailure();
+            $this->tx_service->afterCommit(function () use (&$ran) {
+                $ran[] = sprintf('committed: %s', implode(',', $this->committedLabels()));
+            });
+            throw new \UnexpectedValueException('the listener failed');
+        });
+
+        $ex = $this->thrownBy(function () {
+            $this->tx_service->transaction(function () {
+                $this->em()->persist(new TxTestItem('pending'));
+            });
+        });
+
+        $this->assertInstanceOf(\UnexpectedValueException::class, $ex);
+        $this->assertSame([], $ran, 'the post commit action ran for a transaction that was not committed');
+        $this->assertSame([], $this->committedLabels());
+    }
+
+    public function testConnectionLostDuringAFlushOfTheClosureAndCaughtRetriesTheWholeUnitOfWork(): void
+    {
+        $this->requireMySQL();
+
+        $attempts = 0;
+        $this->tx_service->transaction(function () use (&$attempts) {
+            $attempts++;
+            $this->em()->persist(new TxTestItem(sprintf('item %d', $attempts)));
+            if ($attempts === 1) {
+                $this->killConnection();
+            }
+            try {
+                // on the dead connection the flush fails and the ORM closes the entity manager
+                $this->em()->flush();
+            } catch (\Exception $ex) {
+                // caught and ignored
+            }
+        });
+
+        $this->assertSame(2, $attempts);
+        $this->assertEquals(['item 2'], $this->committedLabels());
+    }
+
+    public function testConnectionLostDuringAFlushOfANestedClosureAndCaughtRetriesTheWholeUnitOfWork(): void
+    {
+        $this->requireMySQL();
+
+        $attempts = 0;
+        $this->tx_service->transaction(function () use (&$attempts) {
+            $attempts++;
+            $this->insert(sprintf('outer %d', $attempts));
+            $this->tx_service->transaction(function () use ($attempts) {
+                $this->em()->persist(new TxTestItem(sprintf('nested %d', $attempts)));
+                if ($attempts === 1) {
+                    $this->killConnection();
+                }
+                try {
+                    $this->em()->flush();
+                } catch (\Exception $ex) {
+                    // caught and ignored
+                }
+            });
+        });
+
+        $this->assertSame(2, $attempts);
+        $this->assertEquals(['outer 2', 'nested 2'], $this->committedLabels());
+    }
+
+    public function testRetryRunsTheClosureAgainOnANewEntityManagerAndAnEntityLoadedOutsideItIsNotStored(): void
+    {
+        $this->insert('old');
+        $id = (int)$this->connection()->lastInsertId();
+        $first_manager = $this->em();
+        $loaded_outside = $first_manager->find(TxTestItem::class, $id);
+
+        $attempts = 0;
+        $this->tx_service->transaction(function () use (&$attempts, $loaded_outside) {
+            $attempts++;
+            $loaded_outside->setLabel('new');
+            if ($attempts === 1)
+                throw new TestRetryableException('Deadlock found when trying to get lock');
+        });
+
+        $this->assertSame(2, $attempts);
+        $this->assertNotSame($first_manager, $this->em(), 'the retry replaces the entity manager');
+        // the entity belongs to the discarded manager: the second run changed an object the new one does not
+        // know, the flush had nothing to write and the call returned with no error
+        $this->assertEquals(['old'], $this->committedLabels());
+    }
+
+    public function testEntityLoadedInsideTheClosureIsStoredByTheRetry(): void
+    {
+        $this->insert('old');
+        $id = (int)$this->connection()->lastInsertId();
+
+        $attempts = 0;
+        $this->tx_service->transaction(function () use (&$attempts, $id) {
+            $attempts++;
+            $this->em()->find(TxTestItem::class, $id)->setLabel('new');
+            if ($attempts === 1)
+                throw new TestRetryableException('Deadlock found when trying to get lock');
+        });
+
+        $this->assertSame(2, $attempts);
+        $this->assertEquals(['new'], $this->committedLabels());
+    }
+
+    public function testTransactionStartedByACommitListenerRunsOnItsOwn(): void
+    {
+        // doctrine/dbal 3 tells its onTransactionCommit listeners once the COMMIT succeeded, with no transaction open
+        $listener = new class($this->tx_service, fn() => $this->insert('from the commit listener')) {
+            private bool $done = false;
+
+            public function __construct(private DoctrineTransactionService $tx_service, private Closure $work)
+            {
+            }
+
+            public function onTransactionCommit(TransactionCommitEventArgs $args): void
+            {
+                if ($this->done || $args->getConnection()->getTransactionNestingLevel() !== 0) return;
+                $this->done = true;
+                $this->tx_service->transaction($this->work);
+            }
+        };
+        $this->connection()->getEventManager()->addEventListener(Events::onTransactionCommit, $listener);
+
+        $ex = $this->thrownBy(fn() => $this->tx_service->transaction(function () {
+            $this->insert('outer');
+        }));
+
+        $this->assertNull($ex, 'a committed transaction must not fail because a commit listener ran one of its own');
+        $this->assertEquals(['outer', 'from the commit listener'], $this->committedLabels());
     }
 
     public function testBeginThatFailsAfterOpeningTheTransactionLeavesNoneOpen(): void
