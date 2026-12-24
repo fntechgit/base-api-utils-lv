@@ -55,6 +55,10 @@ final class PackageSurfaceTest extends TestCase
             'libs\utils\JsonUtils',
             'libs\utils\HTMLCleaner',
             'Libs\Utils\Doctrine\EscapingQuoteStrategy',
+            // transactions
+            'libs\utils\ITransactionService',
+            'services\utils\DoctrineTransactionService',
+            'services\utils\AmbiguousCommitException',
             // serializers
             'libs\oauth2\IBaseResourceServerContext',
             'Libs\ModelSerializers\AbstractSerializer',

@@ -1,8 +1,8 @@
 # base-api-utils-lv
 
 Shared API utilities for the FN Laravel + Doctrine services (summit-api, openstackid). It is the PHP
-counterpart of `base-api-utils`: the query-string filters, ordering, pagination, model serializers
-and small helpers that each service used to carry as its own copy.
+counterpart of `base-api-utils`: the query-string filters, ordering, pagination, model serializers,
+transaction service and small helpers that each service used to carry as its own copy.
 
 ## Requirements
 
@@ -21,7 +21,7 @@ While only pre-releases exist, ask for one explicitly: `composer require fntechg
 
 ## Namespaces
 
-Classes keep the namespace they had inside the services (`utils\`, `libs\utils\`,
+Classes keep the namespace they had inside the services (`utils\`, `libs\utils\`, `services\utils\`,
 `models\exceptions\`, `Libs\ModelSerializers\`, `Libs\Utils\Doctrine\`), so existing `use`
 statements keep working. `libs\oauth2\IBaseResourceServerContext` is new (see Serializers).
 The classes that lived under the application namespace `App\` moved to `utils\`, and
@@ -49,6 +49,8 @@ namespace now:
 | `Utils\JsonUtils` | `libs\utils\JsonUtils` |
 | `App\Http\Utils\HTMLCleaner` | `libs\utils\HTMLCleaner` |
 | `App\libs\Utils\Doctrine\EscapingQuoteStrategy` | `Libs\Utils\Doctrine\EscapingQuoteStrategy` |
+| `Utils\Db\ITransactionService` | `libs\utils\ITransactionService` |
+| `App\Services\Utils\DoctrineTransactionService` | `services\utils\DoctrineTransactionService` |
 
 ## Filters
 
@@ -128,6 +130,93 @@ interface IEntity extends \Libs\ModelSerializers\IModelSerializable { /* ... */ 
 $this->app->singleton(ISerializerRegistry::class, fn() => SerializerRegistry::getInstance());
 ```
 
+## Transactions
+
+`services\utils\DoctrineTransactionService` implements `libs\utils\ITransactionService`: it runs a
+closure in a Doctrine transaction and returns what the closure returns. The application binds it with
+its Doctrine registry (laravel-doctrine registers it as `ManagerRegistry::class`) and the name of its
+entity manager:
+
+```php
+$this->app->singleton(ITransactionService::class, fn($app) => new DoctrineTransactionService(
+    $app->make(\Doctrine\Persistence\ManagerRegistry::class),
+    'model' // the entity manager name of the application
+));
+```
+
+- The outermost call begins the transaction (`READ_COMMITTED` unless another
+  `TransactionIsolationLevel` is passed), flushes and commits. A call made inside it opens a doctrine/dbal
+  nesting level, flushes and commits that level, which issues no SQL: only the outermost call commits or
+  rolls back the whole unit of work.
+- A failure inside a nested call rolls back its level, which marks the connection rollback-only, and is
+  rethrown. A caller that catches it cannot commit the rest: the next call that ends, nested or outermost,
+  fails before it flushes and nothing is stored.
+- That guarantee relies on doctrine/dbal 3, which nests without savepoints by default, so the library
+  requires doctrine/dbal 3. Savepoints are never enabled, and the application must not enable them on the
+  connection (`setNestTransactionsWithSavepoints(true)`): with savepoints a nested rollback does not mark
+  the connection rollback-only. doctrine/dbal 4 always nests with savepoints, so there a caller that
+  catches the failure could commit the rest.
+- A connection error (`RetryableException`, a lost connection, MySQL 2006 or 2002) before the COMMIT
+  rolls back, reconnects and runs the closure again, up to `DoctrineTransactionService::MaxRetries`
+  times. A COMMIT that fails after it was sent is not retried: it raises
+  `services\utils\AmbiguousCommitException`, with the driver exception as the previous one, because the
+  transaction may be durable.
+- So the closure can run more than once, and each retry runs it on a new entity manager. Load the
+  entities it changes inside the closure (by id). An entity loaded outside it, and captured with `use`,
+  belongs to the entity manager the retry discarded: the second run changes an object the new one does
+  not know, the flush writes nothing and the call returns with no error. Effects that cannot run twice
+  (a mail, a queued job, a call to another service) go in `afterCommit()`.
+- The same happens when the closure catches the lost connection and goes on. doctrine/dbal closes a lost
+  connection and resets its nesting level, so the connection reports no transaction in the middle of one.
+  The service does not flush then (the ORM would commit the pending changes alone, on the new
+  connection): it runs the closure again as a whole, and a `transaction()` call made in that state is
+  refused. Once the retries are used up it raises `services\utils\TransactionLostException`. Any other
+  exception the closure throws after catching the lost connection is not retried: it reaches the caller
+  and nothing is stored. A closure whose own `flush()` is what fails on the lost connection, and that
+  catches it, is retried as a whole too. A closure that writes straight on the connection
+  after catching the failure is not covered: those writes are stored at once, outside the transaction,
+  and the retry runs them again. A `flush()` it calls after catching the failure stores nothing: it is
+  stopped and the unit of work is retried.
+- An `onFlush` listener that catches a lost connection and goes on (one that queries and catches every
+  exception) does not break the unit of work: the service registers a listener of its own after it
+  (after those registered before the call; one registered inside the closure is not covered), which
+  stops the flush, and the whole unit of work is retried. Not covered: a listener that runs later in the
+  flush (`postPersist`, `preUpdate`) and catches the lost connection. The ORM goes on writing on the new
+  connection, with no transaction: what it writes after the loss is stored alone, and the caller gets a
+  `Doctrine\ORM\OptimisticLockException` ("Commit failed"), which is not retried. A
+  listener that queries must let a connection failure propagate. A `postFlush` listener that catches the
+  lost connection makes the call fail with `Doctrine\DBAL\ConnectionException`; nothing is stored and it
+  is not retried.
+- A deadlock that the closure catches is retried as a whole too, on PDO MySQL. MySQL rolls back the whole
+  transaction on a deadlock (error 1213) while doctrine/dbal still counts it as open, so a flush would
+  store its rows at once, outside any transaction. Right before each flush the service sends `DO 0` and
+  asks PDO whether the transaction is still there (PDO learns it from the answer to a statement). When it
+  is gone the call does not flush: a nested call raises `TransactionLostException`, and the outermost call
+  runs the closure again as a whole. When the caller of a nested call is the one that caught the deadlock,
+  the connection is rollback-only: nothing is flushed, and the failure reaches the caller without a retry.
+  The listener of the service asks again inside every flush, after the `onFlush` listeners registered
+  before the call. So one of them that catches a deadlock is retried as a whole too, and a `flush()` the
+  closure calls after catching the deadlock stores nothing.
+  The check costs two `DO 0` round trips per `transaction()` call, nested calls included (one before its
+  flush, one inside it), and one for each `flush()` the closure calls. Other drivers are not asked.
+- Two cases stay open. A statement the closure sends straight on the connection after catching the
+  deadlock is stored at once and the retry runs it again, as after a lost connection. And a lock wait
+  timeout (error 1205) that the closure catches is not detected: MySQL rolls back that statement alone
+  and keeps the transaction open, so the rest of the unit of work is flushed and committed, with no
+  error.
+- Do not run a statement that MySQL commits implicitly inside the closure (a DDL statement, or `TRUNCATE`
+  even on a temporary table; `CREATE TEMPORARY TABLE` does not commit). The service cannot tell it from a
+  deadlock rollback: it runs the closure again, up to `MaxRetries` times, and stores what was written
+  before that statement once per attempt. Use `DELETE FROM` to empty a temporary table.
+- After a failure the entity manager is cleared, and it is replaced in the registry when it was closed
+  or its connection broke.
+- `afterCommit($closure)` runs the closure once the outermost transaction committed (at once when there
+  is no transaction). A rollback, or a retry, drops it, also when a listener registered it while the
+  outermost call was flushing. A closure that throws is logged and does not fail the
+  transaction, which is already committed.
+- The service tracks only the transactions it runs. A transaction opened directly on the connection is
+  not tracked: `afterCommit()` closures registered inside one are not tied to its commit or rollback.
+
 ## Utils
 
 - `libs\utils\TextUtils::trim()` also removes the Unicode separators and control characters (no-break
@@ -203,8 +292,18 @@ vendor/bin/phpunit
 ```
 
 The suite needs the `pdo_sqlite` extension: it runs the generated DQL against an in-memory SQLite
-database. The Tests workflow runs it against Laravel 12 and 13 on every push to a branch and on
-every pull request.
+database, and the transaction service against a SQLite file. The Tests workflow runs it on every push to
+a branch and on every pull request, against Laravel 12 and Laravel 13.
+
+The transaction service tests also run on MySQL, which adds the cases that only exist there (row locks,
+lock wait timeouts, deadlocks, isolation levels, what other clients see). The deadlock tests start a
+second PHP process, the other client of the deadlock. Point them at an empty database, as the workflow
+does:
+
+```bash
+TX_TEST_MYSQL_HOST=127.0.0.1 TX_TEST_MYSQL_PORT=3306 TX_TEST_MYSQL_USER=root \
+TX_TEST_MYSQL_PASSWORD=... TX_TEST_MYSQL_DATABASE=tx_service_test vendor/bin/phpunit tests/Transactions
+```
 
 ## Releases
 
