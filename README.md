@@ -170,12 +170,15 @@ $this->app->singleton(ITransactionService::class, fn($app) => new DoctrineTransa
   and the retry runs them again. A `flush()` it calls after catching the failure stores nothing: it is
   stopped and the unit of work is retried.
 - An `onFlush` listener that catches a lost connection and goes on (one that queries and catches every
-  exception) does not break the unit of work: the service registers a listener of its own after it, which
+  exception) does not break the unit of work: the service registers a listener of its own after it
+  (after those registered before the call; one registered inside the closure is not covered), which
   stops the flush, and the whole unit of work is retried. Not covered: a listener that runs later in the
   flush (`postPersist`, `preUpdate`) and catches the lost connection. The ORM goes on writing on the new
   connection, with no transaction: what it writes after the loss is stored alone, and the caller gets a
   `Doctrine\ORM\OptimisticLockException` ("Commit failed"), which is not retried. A
-  listener that queries must let a connection failure propagate.
+  listener that queries must let a connection failure propagate. A `postFlush` listener that catches the
+  lost connection makes the call fail with `Doctrine\DBAL\ConnectionException`; nothing is stored and it
+  is not retried.
 - A deadlock that the closure catches is retried as a whole too, on PDO MySQL. MySQL rolls back the whole
   transaction on a deadlock (error 1213) while doctrine/dbal still counts it as open, so a flush would
   store its rows at once, outside any transaction. Right before each flush the service sends `DO 0` and
@@ -193,6 +196,10 @@ $this->app->singleton(ITransactionService::class, fn($app) => new DoctrineTransa
   timeout (error 1205) that the closure catches is not detected: MySQL rolls back that statement alone
   and keeps the transaction open, so the rest of the unit of work is flushed and committed, with no
   error.
+- Do not run a statement that MySQL commits implicitly inside the closure (a DDL statement, or `TRUNCATE`
+  even on a temporary table; `CREATE TEMPORARY TABLE` does not commit). The service cannot tell it from a
+  deadlock rollback: it runs the closure again, up to `MaxRetries` times, and stores what was written
+  before that statement once per attempt. Use `DELETE FROM` to empty a temporary table.
 - After a failure the entity manager is cleared, and it is replaced in the registry when it was closed
   or its connection broke.
 - `afterCommit($closure)` runs the closure once the outermost transaction committed (at once when there

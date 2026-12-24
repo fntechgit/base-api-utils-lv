@@ -33,6 +33,11 @@ interface ITransactionService
      * object the new one does not know, nothing is written and the call returns with no error. For the same
      * reason the Closure must not have effects that cannot run twice; those go in afterCommit().
      *
+     * Do not run a statement that MySQL commits implicitly inside the Closure (a DDL statement, or TRUNCATE
+     * even on a temporary table): the service cannot tell it from a deadlock rollback, runs the Closure
+     * again up to MaxRetries times and stores what was written before that statement once per attempt. Use
+     * DELETE FROM to empty a temporary table.
+     *
      * @param Closure $callback receives this service; can run more than once
      * @param int|TransactionIsolationLevel $isolationLevel isolation level of the outermost transaction, a
      *        TransactionIsolationLevel constant of the installed doctrine/dbal (an int on 3.x, an enum case on 4.x);
