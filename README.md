@@ -256,11 +256,17 @@ class DoctrineMemberRepository extends DoctrineRepository implements IMemberRepo
   `createResultSetMappingBuilder`). `findAll()` and the magic finders (`findByEmail()`) go through them.
 - `getAllByPage()` and the other paginated queries (`getParametrizedAllByPage()`, `getAllIdsByPage()`,
   `getParametrizedAllIdsByPage()`) apply the extra joins, the extra selects, the filter, the extra
-  filters and the order, in that order. They page root entities through Doctrine's `Paginator`
-  (`$fetchJoinCollection` is true), so an entity that a joined collection matches twice is counted and
-  listed once. `getAllIdsByPage()` orders by `e.id` when no order is given, so the pages of a filtered
-  list are stable. `getFastCount()` counts `DISTINCT e.id` without loading the entities.
+  filters and the order, in that order. `getAllByPage()` and `getParametrizedAllByPage()` page root
+  entities through Doctrine's `Paginator` (`$fetchJoinCollection` is true), so an entity that a joined
+  collection matches twice is counted and listed once. `getAllIdsByPage()` selects `DISTINCT e.id` for
+  the same reason, and orders by `e.id` when no order is given, so the pages of a filtered list are
+  stable. `getParametrizedAllIdsByPage()` runs the query of the caller as it is: that query must select
+  distinct ids. `getFastCount()` counts `DISTINCT e.id` without loading the entities.
   `getAllAbstractByPage()` pages a query of the caller with only the mappings it is given.
+- On a server whose SQL mode includes `ONLY_FULL_GROUP_BY` (the MySQL 8 default), `getAllIdsByPage()`
+  fails with error 3065 when it is ordered by a field other than `e.id`: MySQL rejects an `ORDER BY` on a
+  column that a `SELECT DISTINCT` does not select. There, order the ids by `e.id`, or add the order
+  field as a hidden select in `applyExtraSelects()`. The FN databases run without that mode.
 - `applyExtraJoins()` receives the filter and the order, so a repository can join only what they need.
   openstackid's copy received only the query builder: its implementations take the two arguments now.
 - `getByIdRefreshed()` reloads an entity that was already managed. `getByIdExclusiveLock()` reads it with
