@@ -2,7 +2,8 @@
 
 Shared API utilities for the FN Laravel + Doctrine services (summit-api, openstackid). It is the PHP
 counterpart of `base-api-utils`: the query-string filters, ordering, pagination, model serializers,
-transaction service and small helpers that each service used to carry as its own copy.
+transaction service, base Doctrine repository and small helpers that each service used to carry as its
+own copy.
 
 ## Requirements
 
@@ -22,10 +23,10 @@ While only pre-releases exist, ask for one explicitly: `composer require fntechg
 ## Namespaces
 
 Classes keep the namespace they had inside the services (`utils\`, `libs\utils\`, `services\utils\`,
-`models\exceptions\`, `Libs\ModelSerializers\`, `Libs\Utils\Doctrine\`), so existing `use`
-statements keep working. `libs\oauth2\IBaseResourceServerContext` is new (see Serializers).
-The classes that lived under the application namespace `App\` moved to `utils\`, and
-`SerializerUtils` to `Libs\ModelSerializers\`:
+`models\exceptions\`, `models\utils\`, `Libs\ModelSerializers\`, `Libs\Utils\Doctrine\`), so existing
+`use` statements keep working. `libs\oauth2\IBaseResourceServerContext` is new (see Serializers).
+The classes that lived under the application namespace `App\` moved to `utils\`, `SerializerUtils` to
+`Libs\ModelSerializers\` and `DoctrineRepository` to `Libs\Utils\Doctrine\`:
 
 | Before | Now |
 |---|---|
@@ -39,6 +40,7 @@ The classes that lived under the application namespace `App\` moved to `utils\`,
 | `App\Http\Utils\Filters\SQL\SQLNotInFilterMapping` | `utils\SQLNotInFilterMapping` |
 | `App\Http\Utils\PagingConstants` | `utils\PagingConstants` |
 | `App\ModelSerializers\SerializerUtils` | `Libs\ModelSerializers\SerializerUtils` |
+| `App\Repositories\DoctrineRepository` | `Libs\Utils\Doctrine\DoctrineRepository` |
 
 openstackid kept its own copies of some classes under other namespaces. They use the summit-api
 namespace now:
@@ -217,6 +219,57 @@ $this->app->singleton(ITransactionService::class, fn($app) => new DoctrineTransa
 - The service tracks only the transactions it runs. A transaction opened directly on the connection is
   not tracked: `afterCommit()` closures registered inside one are not tied to its commit or rollback.
 
+## Repositories
+
+`Libs\Utils\Doctrine\DoctrineRepository` is the base class of the Doctrine repositories. It implements
+`models\utils\IBaseRepository`, which the repository interfaces of the application extend. A
+repository names its entity manager and gives the entity, the mappings and the joins of its paginated
+queries:
+
+```php
+class DoctrineMemberRepository extends DoctrineRepository implements IMemberRepository
+{
+    protected $manager_name = 'model'; // the entity manager name of the application
+
+    protected function getBaseEntity() { return Member::class; }
+
+    protected function getFilterMappings() { return ['email' => 'e.email', 'company' => 'c.name']; }
+
+    protected function getOrderMappings() { return ['id' => 'e.id']; }
+
+    protected function applyExtraFilters(QueryBuilder $query) { return $query; }
+
+    protected function applyExtraJoins(QueryBuilder $query, ?Filter $filter = null, ?Order $order = null)
+    {
+        return $query->leftJoin('e.company', 'c');
+    }
+}
+```
+
+- Every method reads the entity manager from the Doctrine registry when it is called (laravel-doctrine
+  binds the registry as `Doctrine\Persistence\ManagerRegistry`), never the one the repository was
+  built with. The repositories are container singletons, and the registry replaces an entity manager
+  that is closed or broken (a failed flush, a transaction the transaction service retries, a queue worker
+  that reopens a closed manager): a repository built before keeps working on the new one.
+  `Doctrine\ORM\EntityRepository` keeps the manager it was built with, so the class overrides each of its
+  methods that reads it (`find`, `findBy`, `findOneBy`, `count`, `matching`, `createQueryBuilder`,
+  `createResultSetMappingBuilder`). `findAll()` and the magic finders (`findByEmail()`) go through them.
+- `getAllByPage()` and the other paginated queries (`getParametrizedAllByPage()`, `getAllIdsByPage()`,
+  `getParametrizedAllIdsByPage()`) apply the extra joins, the extra selects, the filter, the extra
+  filters and the order, in that order. They page root entities through Doctrine's `Paginator`
+  (`$fetchJoinCollection` is true), so an entity that a joined collection matches twice is counted and
+  listed once. `getAllIdsByPage()` orders by `e.id` when no order is given, so the pages of a filtered
+  list are stable. `getFastCount()` counts `DISTINCT e.id` without loading the entities.
+  `getAllAbstractByPage()` pages a query of the caller with only the mappings it is given.
+- `applyExtraJoins()` receives the filter and the order, so a repository can join only what they need.
+  openstackid's copy received only the query builder: its implementations take the two arguments now.
+- `getByIdRefreshed()` reloads an entity that was already managed. `getByIdExclusiveLock()` reads it with
+  `SELECT ... FOR UPDATE`, and must run inside a transaction.
+- `clear()` detaches every entity of the entity manager, not only those of the repository: doctrine/orm 3
+  removed the clear of a single entity class.
+- The entity interface of the application (`models\utils\IEntity`) stays in the application; the
+  library only mentions it in comments.
+
 ## Utils
 
 - `libs\utils\TextUtils::trim()` also removes the Unicode separators and control characters (no-break
@@ -292,17 +345,18 @@ vendor/bin/phpunit
 ```
 
 The suite needs the `pdo_sqlite` extension: it runs the generated DQL against an in-memory SQLite
-database, and the transaction service against a SQLite file. The Tests workflow runs it on every push to
+database, and the transaction service and the repositories against a SQLite file. The Tests workflow runs it on every push to
 a branch and on every pull request, against Laravel 12 and Laravel 13.
 
 The transaction service tests also run on MySQL, which adds the cases that only exist there (row locks,
 lock wait timeouts, deadlocks, isolation levels, what other clients see). The deadlock tests start a
-second PHP process, the other client of the deadlock. Point them at an empty database, as the workflow
-does:
+second PHP process, the other client of the deadlock. The repository tests run there too, for the SQL
+of their paginated queries. Point them at an empty database, as the workflow does:
 
 ```bash
 TX_TEST_MYSQL_HOST=127.0.0.1 TX_TEST_MYSQL_PORT=3306 TX_TEST_MYSQL_USER=root \
-TX_TEST_MYSQL_PASSWORD=... TX_TEST_MYSQL_DATABASE=tx_service_test vendor/bin/phpunit tests/Transactions
+TX_TEST_MYSQL_PASSWORD=... TX_TEST_MYSQL_DATABASE=tx_service_test \
+vendor/bin/phpunit tests/Transactions tests/Repositories
 ```
 
 ## Releases

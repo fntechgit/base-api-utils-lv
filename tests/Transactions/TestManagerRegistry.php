@@ -19,7 +19,11 @@ final class TestManagerRegistry extends AbstractManagerRegistry
 
     private ?EntityManager $em = null;
 
-    public function __construct(private readonly array $params)
+    /**
+     * @param array $params connection parameters, see connectionParams()
+     * @param string[] $entity_paths the directories of the entities the manager maps
+     */
+    public function __construct(private readonly array $params, private readonly array $entity_paths = [__DIR__ . '/Entities'])
     {
         // doctrine/persistence 4.0 still takes the proxy interface name, 4.1 dropped it (and ignores the extra argument)
         parent::__construct('test', [self::Name => self::Name], [self::Name => self::Name], self::Name, self::Name, Proxy::class);
@@ -73,7 +77,7 @@ final class TestManagerRegistry extends AbstractManagerRegistry
 
     private function build(): EntityManager
     {
-        $config = ORMSetup::createAttributeMetadataConfiguration([__DIR__ . '/Entities'], true);
+        $config = ORMSetup::createAttributeMetadataConfiguration($this->entity_paths, true);
         $connection = DriverManager::getConnection($this->params, $config);
         return new EntityManager($connection, $config);
     }
