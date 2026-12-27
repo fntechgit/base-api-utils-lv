@@ -10,6 +10,7 @@ transaction service and small helpers that each service used to carry as its own
 - Laravel 12 or 13 (`illuminate/support`, `illuminate/http`, `illuminate/validation`)
 - `doctrine/orm` ^3.3
 - `ezyang/htmlpurifier` ^4.17
+- `monolog/monolog` ^3.0 (the one Laravel already installs)
 
 ## Installation
 
@@ -232,6 +233,79 @@ $this->app->singleton(ITransactionService::class, fn($app) => new DoctrineTransa
 - `Libs\Utils\Doctrine\EscapingQuoteStrategy` is a Doctrine quote strategy that quotes the table,
   column, join column and join table names that are reserved keywords of the database platform
   (`'quote_strategy' => EscapingQuoteStrategy::class` in `config/doctrine.php`).
+
+## Log redaction
+
+A log line may say which token a request carried, never the token itself. `libs\utils\LogRedaction` is
+the PHP counterpart of `base_api_utils.log_redaction` (Python): same fingerprint, same shapes, so one
+token can be followed across the services.
+
+Put the tap on the log channel in `config/logging.php`. Every record of the channel is then redacted,
+whoever wrote the line (the application, Laravel's exception handler, a library):
+
+```php
+'stack' => [
+    'driver'   => 'stack',
+    'channels' => ['daily', 'stderr'],
+    'tap'      => [\libs\utils\RedactingLogTap::class],
+],
+```
+
+```
+before  GET /api/v1/summits/all?access_token=tok-FAKE-ZqXwVuTsRqPoNmLkJiHgYzWv&page=2 {"headers":{"Authorization":"Bearer tok-FAKE-ZqXwVuTsRqPoNmLkJiHgYzWv","Accept":"application/json"},"status":200}
+after   GET /api/v1/summits/all?access_token=[REDACTED]&page=2 {"headers":{"Authorization":"[REDACTED]","Accept":"application/json"},"status":200}
+```
+
+Where the code knows the value, say what is useful instead of leaving it to the tap:
+
+```php
+use libs\utils\LogRedaction;
+
+Log::debug(sprintf('AccessTokenService::get token %s', LogRedaction::tokenFingerprint($token)));
+// AccessTokenService::get token sha256:2e6a931d428f
+
+Log::debug('AccessTokenService::get ' . LogRedaction::describeTokenInfo($token_info));
+// AccessTokenService::get client_id=client-abc, application_type=WEB_APPLICATION, user_id=42, expires_in=3600, token=sha256:2e6a931d428f
+
+Log::warning(LogRedaction::redactSecrets($ex->getMessage()));
+// Client error: `POST https://idp.example.com/oauth2/token/introspection?token=[REDACTED] resulted in ...
+```
+
+- `tokenFingerprint($token)` is `sha256:` plus the first 12 hex characters of the token's SHA-256, `none`
+  for a missing token. It cannot be turned back into the token.
+- `describeTokenInfo($token_info)` keeps an allow-list (`client_id`, `application_type`, `user_id`,
+  `expires_in`, `error_code`), the OAuth2 `error` code and the token's fingerprint. The user's name and
+  email, the scopes and the IDP's `error_description` (OpenStackID writes the refused token into it) are
+  left out, and so is any field added later.
+- `redactSecrets($text)` replaces the credentials it can recognise: `name=value`, `name: value` and
+  `"name": "value"` where the name holds `token`, `secret`, `password`, `passwd` or `api_key`; the same
+  inside an encoded URL (`access_token%3D...`); the `Authorization` header (Bearer, Basic, Digest);
+  `Bearer <token>` on its own; a long value after the word `token` in a sentence
+  (`Access token <token> is expired!`); the password of a connection URL. A fingerprint is kept. Text
+  with no credential is unchanged.
+- `RedactingLogProcessor` (what the tap installs; a Monolog processor, usable without Laravel) redacts
+  the message, the context and the extra. A number, a bool and null are kept; an array keeps its shape;
+  a value under a credential's name (`access_token`, `Authorization`, `client_secret`) is replaced
+  whole; an exception is replaced by a stand-in of the same class with every message of its chain
+  redacted and the call arguments left out of its trace. A record that cannot be redacted is never
+  written as it was: the channel gets `log record withheld: redaction failed (<class>)`.
+- A tap on a `stack` covers every channel of the stack. A channel the code asks for by name
+  (`Log::channel('daily')`) is another logger and needs the tap of its own.
+
+Limits:
+
+- It finds the shapes above and nothing else. A credential that stands alone, with no name, header or
+  the word `token` before it, is not found: log its fingerprint.
+- A stack trace that is already text is not rebuilt. `Log::error($exception)` reaches Monolog as a text
+  (Laravel casts the exception), and with `zend.exception_ignore_args=Off` PHP writes the start of each
+  call argument into it (`AccessTokenService->get('eyJ0eXAi...')`): keep it `On` in production
+  (`php.ini-production` sets it), or pass the exception in the context
+  (`Log::error('...', ['exception' => $ex])`), where its trace is written without arguments.
+- The patterns need PCRE's JIT (`pcre.jit=1`, the default) for a single value of several hundred
+  thousand characters. Without it PCRE gives up on such a value and the whole text is replaced by
+  `[REDACTED] (redaction failed: ...)`.
+- `declare_url_credentials` of the Python library (credentials a service declares in a path or in a
+  query parameter of its own) is not ported.
 
 ## Serializers
 
