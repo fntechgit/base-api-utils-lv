@@ -265,8 +265,8 @@ class DoctrineMemberRepository extends DoctrineRepository implements IMemberRepo
   `getAllAbstractByPage()` pages a query of the caller with only the mappings it is given.
 - On a server whose SQL mode includes `ONLY_FULL_GROUP_BY` (the MySQL 8 default), `getAllIdsByPage()`
   fails with error 3065 when it is ordered by a field other than `e.id`: MySQL rejects an `ORDER BY` on a
-  column that a `SELECT DISTINCT` does not select. There, order the ids by `e.id`, or add the order
-  field as a hidden select in `applyExtraSelects()`. The FN databases run without that mode.
+  column that a `SELECT DISTINCT` does not select. There, order the ids by `e.id`. The FN databases run
+  without that mode.
 - `applyExtraJoins()` receives the filter and the order, so a repository can join only what they need.
   openstackid's copy received only the query builder: its implementations take the two arguments now.
 - `getByIdRefreshed()` reloads an entity that was already managed. `getByIdExclusiveLock()` reads it with
