@@ -2,12 +2,14 @@
 
 Shared API utilities for the FN Laravel + Doctrine services (summit-api, openstackid). It is the PHP
 counterpart of `base-api-utils`: the query-string filters, ordering, pagination, model serializers,
-transaction service and small helpers that each service used to carry as its own copy.
+transaction service, Doctrine queue worker and small helpers that each service used to carry as its own
+copy.
 
 ## Requirements
 
 - PHP ^8.3
-- Laravel 12 or 13 (`illuminate/support`, `illuminate/http`, `illuminate/validation`)
+- Laravel 12 or 13 (`illuminate/support`, `illuminate/http`, `illuminate/validation`, `illuminate/console`,
+  `illuminate/queue`)
 - `doctrine/orm` ^3.3
 - `ezyang/htmlpurifier` ^4.17
 
@@ -24,8 +26,8 @@ While only pre-releases exist, ask for one explicitly: `composer require fntechg
 Classes keep the namespace they had inside the services (`utils\`, `libs\utils\`, `services\utils\`,
 `models\exceptions\`, `Libs\ModelSerializers\`, `Libs\Utils\Doctrine\`), so existing `use`
 statements keep working. `libs\oauth2\IBaseResourceServerContext` is new (see Serializers).
-The classes that lived under the application namespace `App\` moved to `utils\`, and
-`SerializerUtils` to `Libs\ModelSerializers\`:
+The classes that lived under the application namespace `App\` moved to `utils\`, `SerializerUtils` to
+`Libs\ModelSerializers\`, and the queue worker to `Libs\Utils\Queue\`:
 
 | Before | Now |
 |---|---|
@@ -39,6 +41,9 @@ The classes that lived under the application namespace `App\` moved to `utils\`,
 | `App\Http\Utils\Filters\SQL\SQLNotInFilterMapping` | `utils\SQLNotInFilterMapping` |
 | `App\Http\Utils\PagingConstants` | `utils\PagingConstants` |
 | `App\ModelSerializers\SerializerUtils` | `Libs\ModelSerializers\SerializerUtils` |
+| `App\Worker\DoctrineWorker` | `Libs\Utils\Queue\DoctrineWorker` |
+| `App\Console\Commands\DoctrineWorkCommand` | `Libs\Utils\Queue\DoctrineWorkCommand` |
+| `App\Providers\DoctrineWorkerServiceProvider` | `Libs\Utils\Queue\DoctrineWorkerServiceProvider` |
 
 openstackid kept its own copies of some classes under other namespaces. They use the summit-api
 namespace now:
@@ -217,6 +222,43 @@ $this->app->singleton(ITransactionService::class, fn($app) => new DoctrineTransa
 - The service tracks only the transactions it runs. A transaction opened directly on the connection is
   not tracked: `afterCommit()` closures registered inside one are not tied to its commit or rollback.
 
+## Queue worker
+
+`doctrine:queue:work` is `queue:work`, with the same options, run by `Libs\Utils\Queue\DoctrineWorker`,
+a worker that is safe to use with Doctrine. A worker is one long-lived process whose jobs share one
+entity manager. Before it reserves each job, the worker:
+
+- opens a new entity manager when the current one is closed (a failed flush closes it);
+- pings the database and reconnects when the connection was dropped (MySQL closes an idle connection
+  after `wait_timeout`);
+- clears the entity manager, so no entity stays managed from one job to the next.
+
+The setup runs before the job is popped, because popping a job already counts an attempt: the Redis
+queue increments the attempts of the copy it reserves, and putting that copy back keeps the increment.
+When the setup fails, the worker reports the error, pops nothing and stops with exit code 0, so the
+process supervisor starts a clean one, and the jobs keep their attempts. The setup also runs on the
+loops that find no job: an idle worker sends one `SELECT 1` every `--sleep` seconds.
+
+The worker logs the name of each job, never its payload, which can carry personal data.
+
+The provider is not auto-discovered. Register it, and name the entity manager the jobs use:
+
+```php
+// config/app.php
+'providers' => [
+    // ...
+    Libs\Utils\Queue\DoctrineWorkerServiceProvider::class,
+],
+
+// config/queue.php
+'doctrine_worker' => [
+    'manager' => 'model', // the entity manager name of the application
+],
+```
+
+Without `queue.doctrine_worker.manager` the worker does not start (an `InvalidArgumentException` names
+the key): the default manager of the registry is not always the one the jobs use.
+
 ## Utils
 
 - `libs\utils\TextUtils::trim()` also removes the Unicode separators and control characters (no-break
@@ -292,7 +334,8 @@ vendor/bin/phpunit
 ```
 
 The suite needs the `pdo_sqlite` extension: it runs the generated DQL against an in-memory SQLite
-database, and the transaction service against a SQLite file. The Tests workflow runs it on every push to
+database, the transaction service against a SQLite file, and the queue worker against a database queue
+on SQLite, which counts attempts as the Redis queue does. The Tests workflow runs it on every push to
 a branch and on every pull request, against Laravel 12 and Laravel 13.
 
 The transaction service tests also run on MySQL, which adds the cases that only exist there (row locks,
