@@ -87,9 +87,10 @@ final class DoctrineWorkerTest extends TestCase
         });
 
         RecordingJob::reset();
+        ScopedStateJob::$countsWhenRun = [];
     }
 
-    private function push(RecordingJob $job): void
+    private function push(object $job): void
     {
         $this->app['queue']->connection(self::QueueConnection)->push($job);
     }
@@ -214,6 +215,20 @@ final class DoctrineWorkerTest extends TestCase
         $this->assertSame(1, RecordingJob::$runs);
         $this->assertTrue(RecordingJob::$entityManagerOpenWhenRun);
         $this->assertNotSame($closed, $this->registry->getManager(TestManagerRegistry::Name));
+    }
+
+    public function testResetsTheScopedInstancesBetweenJobsAsQueueWorkDoes(): void
+    {
+        $this->app->scoped(ScopedCounter::class, fn() => new ScopedCounter());
+        $this->push(new ScopedStateJob());
+        $this->push(new ScopedStateJob());
+        $options = $this->workerOptions();
+        $options->stopWhenEmpty = true;
+
+        $status = $this->app->make(DoctrineWorker::class)->daemon(self::QueueConnection, 'default', $options);
+
+        $this->assertSame(Worker::EXIT_SUCCESS, $status);
+        $this->assertSame([1, 1], ScopedStateJob::$countsWhenRun, 'each job must get its own scoped instance');
     }
 
     public function testDoesNotWriteThePayloadOfTheJobInTheLogs(): void

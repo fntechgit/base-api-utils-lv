@@ -233,6 +233,9 @@ entity manager. Before it reserves each job, the worker:
   after `wait_timeout`);
 - clears the entity manager, so no entity stays managed from one job to the next.
 
+It also runs the reset `queue:work` runs between jobs (scoped instances, resolved facades, the shared log
+context), taken from Laravel's own worker so it follows the installed Laravel version.
+
 The setup runs before the job is popped, because popping a job already counts an attempt: the Redis
 queue increments the attempts of the copy it reserves, and putting that copy back keeps the increment.
 When the setup fails, the worker reports the error, pops nothing and stops with exit code 0, so the

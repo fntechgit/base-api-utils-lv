@@ -39,13 +39,18 @@ class DoctrineWorkerServiceProvider extends ServiceProvider
                     );
                 }
 
+                // the reset Laravel gives queue:work between jobs, read from its worker so it follows the installed
+                // Laravel version (13 also forgets the sticky connections)
+                $resetScope = (fn() => $this->resetScope)->call($app->make('queue.worker'));
+
                 return new DoctrineWorker(
                     $app['queue'],
                     $app['events'],
                     $app[ExceptionHandler::class],
                     fn(): bool => $app->isDownForMaintenance(),
                     $app[ManagerRegistry::class],
-                    $manager
+                    $manager,
+                    $resetScope
                 );
             }
         );

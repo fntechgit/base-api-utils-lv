@@ -40,6 +40,8 @@ class DoctrineWorker extends IlluminateWorker
 {
     /**
      * @param string $managerName the entity manager the jobs use, as the registry names it
+     * @param callable|null $resetScope run before each pop, as queue:work does (scoped instances, resolved facades,
+     *                                  shared log context)
      */
     public function __construct(
         QueueManager $manager,
@@ -48,8 +50,9 @@ class DoctrineWorker extends IlluminateWorker
         callable $isDownForMaintenance,
         private readonly ManagerRegistry $registry,
         private readonly string $managerName,
+        ?callable $resetScope = null,
     ) {
-        parent::__construct($manager, $events, $exceptions, $isDownForMaintenance);
+        parent::__construct($manager, $events, $exceptions, $isDownForMaintenance, $resetScope);
     }
 
     /**
