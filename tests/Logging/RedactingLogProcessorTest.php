@@ -73,6 +73,24 @@ final class RedactingLogProcessorTest extends TestCase
         return $found;
     }
 
+    /**
+     * An exception that says how it is written as JSON, from what its constructor was given.
+     */
+    private static function problemWrittenAsJson(): \Throwable
+    {
+        return new class('refused ?access_token=' . self::TOKEN, ['client_secret' => self::TOKEN]) extends \RuntimeException implements \JsonSerializable {
+            public function __construct(string $message, private readonly array $detail)
+            {
+                parent::__construct($message);
+            }
+
+            public function jsonSerialize(): array
+            {
+                return ['message' => $this->getMessage(), 'detail' => $this->detail];
+            }
+        };
+    }
+
     private static function failWithATokenInTheMessageAndInItsCause(): \Throwable
     {
         try {
@@ -151,6 +169,10 @@ final class RedactingLogProcessorTest extends TestCase
             'Authorization' => ['Authorization', 'Basic ' . self::TOKEN],
             'an object'     => ['service_token', $object],
             'a list'        => ['refresh_tokens', [self::TOKEN, self::OTHER_TOKEN]],
+            'Cookie'        => ['Cookie', 'openstackid_session=' . self::TOKEN],
+            // the way Symfony lists the headers of a request
+            'cookie'        => ['cookie', ['openstackid_session=' . self::TOKEN]],
+            'php-auth-pw'   => ['php-auth-pw', [self::TOKEN]],
         ];
     }
 
@@ -312,6 +334,33 @@ final class RedactingLogProcessorTest extends TestCase
         $this->assertSame($error->getFile() . ':' . $error->getLine(), $described['file']);
     }
 
+    public function testAnExceptionThatIsWrittenAsJsonIsDescribedInItsPlace(): void
+    {
+        // a formatter writes it through its jsonSerialize(), which reads what a stand-in built without its constructor does not have
+        $error = self::problemWrittenAsJson();
+
+        $described = self::redact(self::record(context: ['exception' => $error]))->context['exception'];
+
+        $this->assertIsArray($described);
+        $this->assertSame(get_class($error), $described['class']);
+        $this->assertSame('refused ?access_token=' . LogRedaction::REDACTED, $described['message']);
+        $this->assertSame([], self::leaks($described));
+    }
+
+    public function testAnExceptionCausedByOneThatIsWrittenAsJsonDoesNotBreakTheLoggingCall(): void
+    {
+        $error = new \LogicException('introspection failed for ?access_token=' . self::TOKEN, 0, self::problemWrittenAsJson());
+
+        Log::channel('redacted')->error('failed', ['exception' => $error]);
+
+        foreach (['/plain.log', '/json.log'] as $file) {
+            $written = file_get_contents($this->log_dir . $file);
+            $this->assertSame([], self::leaks($written));
+            $this->assertStringContainsString('LogicException', $written);
+            $this->assertStringContainsString('refused ?access_token=' . LogRedaction::REDACTED, $written);
+        }
+    }
+
     public function testAVeryLongChainOfExceptionsIsCutAtAHundredLinks(): void
     {
         $error = null;
@@ -323,6 +372,46 @@ final class RedactingLogProcessorTest extends TestCase
         for ($current = $stand_in; $current !== null; $current = $current->getPrevious()) $links++;
         $this->assertSame(100, $links);
         $this->assertSame('link 149', $stand_in->getMessage());
+    }
+
+    public function testARecordIsCutAfterTenThousandValues(): void
+    {
+        $redacted = self::redact(self::record('calling ?token=' . self::TOKEN, ['ids' => range(1, 20_000)], ['memory' => 12]));
+
+        $too_large = 'record too large: only its first 10000 values are written';
+        // the list is one value and its first 9999 numbers are the rest
+        $this->assertSame(range(1, 9_999) + ['...' => $too_large], $redacted->context['ids']);
+        $this->assertSame(['...' => $too_large], $redacted->extra);
+        $this->assertSame('calling ?token=' . LogRedaction::REDACTED, $redacted->message);
+    }
+
+    public function testARecordOfTenThousandValuesIsWrittenWhole(): void
+    {
+        $context = ['ids' => range(1, 9_999)];
+
+        $this->assertSame($context, self::redact(self::record(context: $context))->context);
+    }
+
+    public function testObjectsThatHoldEachOtherAreCutAndNotFollowedForEver(): void
+    {
+        // public properties that lead back to the object: every path through them is another copy
+        $parent = new \stdClass();
+        $parent->children = [];
+        for ($child = 0; $child < 60; $child++) {
+            $node = new \stdClass();
+            $node->parent = $parent;
+            $node->siblings = &$parent->children;
+            $node->url = '?access_token=' . self::TOKEN;
+            $parent->children[] = $node;
+        }
+
+        $started = hrtime(true);
+        $redacted = self::redact(self::record(context: ['graph' => $parent]));
+
+        $this->assertLessThan(1.0, (hrtime(true) - $started) / 1e9);
+        $written = var_export($redacted->context, true);
+        $this->assertSame([], self::leaks($written));
+        $this->assertStringContainsString('record too large', $written);
     }
 
     public function testARecordThatCannotBeRedactedIsWithheld(): void

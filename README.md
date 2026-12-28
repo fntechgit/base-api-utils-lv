@@ -237,8 +237,10 @@ $this->app->singleton(ITransactionService::class, fn($app) => new DoctrineTransa
 ## Log redaction
 
 A log line may say which token a request carried, never the token itself. `libs\utils\LogRedaction` is
-the PHP counterpart of `base_api_utils.log_redaction` (Python): same fingerprint, same shapes, so one
-token can be followed across the services.
+the PHP counterpart of `base_api_utils.log_redaction` (Python): same fingerprint, so one token can be
+followed across the services, and every shape that module finds. It also finds what the PHP services
+write and that module does not look for: the `Cookie` headers, PHP's `Php-Auth-Pw` header, and a
+credential named in a sentence by a name other than `token`.
 
 Put the tap on the log channel in `config/logging.php`. Every record of the channel is then redacted,
 whoever wrote the line (the application, Laravel's exception handler, a library):
@@ -278,24 +280,33 @@ Log::warning(LogRedaction::redactSecrets($ex->getMessage()));
   email, the scopes and the IDP's `error_description` (OpenStackID writes the refused token into it) are
   left out, and so is any field added later.
 - `redactSecrets($text)` replaces the credentials it can recognise: `name=value`, `name: value` and
-  `"name": "value"` where the name holds `token`, `secret`, `password`, `passwd` or `api_key`; the same
-  inside an encoded URL (`access_token%3D...`); the `Authorization` header (Bearer, Basic, Digest);
-  `Bearer <token>` on its own; a long value after the word `token` in a sentence
-  (`Access token <token> is expired!`); the password of a connection URL. A fingerprint is kept. Text
-  with no credential is unchanged.
+  `"name": "value"` where the name holds `token`, `secret`, `password`, `passwd`, `api_key` or `auth-pw`
+  (`Php-Auth-Pw`); the same inside an encoded URL (`access_token%3D...`); the `Authorization` header
+  (Bearer, Basic, Digest); the `Cookie` and `Set-Cookie` headers, to the end of the line;
+  `Bearer <token>` on its own; a long value after such a name in a sentence
+  (`Access token <token> is expired!`, `client secret <secret>`); the password of a connection URL. A
+  fingerprint is kept when it is the whole value. Text with no credential is unchanged.
 - `RedactingLogProcessor` (what the tap installs; a Monolog processor, usable without Laravel) redacts
   the message, the context and the extra. A number, a bool and null are kept; an array keeps its shape;
-  a value under a credential's name (`access_token`, `Authorization`, `client_secret`) is replaced
-  whole; an exception is replaced by a stand-in of the same class with every message of its chain
-  redacted and the call arguments left out of its trace. A record that cannot be redacted is never
-  written as it was: the channel gets `log record withheld: redaction failed (<class>)`.
+  a value under a credential's name (`access_token`, `Authorization`, `client_secret`, `Cookie`) is
+  replaced whole; an exception is replaced by a stand-in of the same class with every message of its
+  chain redacted and the call arguments left out of its trace, or, when one of the chain is
+  `JsonSerializable`, by an array that describes the chain. A record is read up to 10000 values: a
+  larger one is cut there and says so. A record that cannot be redacted is never written as it was:
+  the channel gets `log record withheld: redaction failed (<class>)`.
 - A tap on a `stack` covers every channel of the stack. A channel the code asks for by name
   (`Log::channel('daily')`) is another logger and needs the tap of its own.
 
 Limits:
 
-- It finds the shapes above and nothing else. A credential that stands alone, with no name, header or
-  the word `token` before it, is not found: log its fingerprint.
+- It finds the shapes above and nothing else. A credential that stands alone, with no name or header
+  before it, is not found: log its fingerprint.
+- A value that begins with `=` or `:` (`password==x`, `password: :x`) is not found, and neither is PHP's
+  array notation (`'password' => 'x'`, as `var_export()` and `print_r()` write it): log an array in the
+  context, where its values are redacted by name.
+- The names of an array's entries are written as they are: only its values are redacted.
+- The tap puts the processor on the logger. A processor attached to one handler of the channel runs
+  after it, so what that processor adds to a record is not redacted.
 - A stack trace that is already text is not rebuilt. `Log::error($exception)` reaches Monolog as a text
   (Laravel casts the exception), and with `zend.exception_ignore_args=Off` PHP writes the start of each
   call argument into it (`AccessTokenService->get('eyJ0eXAi...')`): keep it `On` in production

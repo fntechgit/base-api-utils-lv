@@ -14,9 +14,12 @@ use Monolog\Processor\ProcessorInterface;
  *   bool, null or a fingerprint: a token on its own has no shape to find.
  * - An exception is replaced by a stand-in of the same class, with the same code, file, line,
  *   trace and chain, every message redacted and the arguments of the calls left out of the trace.
- *   The exception the application holds is left as it is.
+ *   The exception the application holds is left as it is. An exception that says how it is
+ *   written as JSON is replaced by an array that describes its chain: a stand-in could not
+ *   answer its jsonSerialize().
  * - An object is replaced by what a formatter would write for it (its jsonSerialize(), its text,
  *   or its class and public properties), redacted. A date is kept.
+ * - A record is read up to 10000 values. A larger one is cut there and says so.
  *
  * A record that cannot be redacted is never handed on as it was, and the failure never leaves
  * the logging call: the channel gets a line that says a record was withheld.
@@ -36,9 +39,20 @@ class RedactingLogProcessor implements ProcessorInterface
     /**
      * A value under a name that holds one of these is a credential, whatever it looks like.
      */
-    private const CREDENTIAL_NAME = '/token|secret|password|passwd|api[_-]?key|authorization/i';
+    private const CREDENTIAL_NAME = '/token|secret|password|passwd|api[_-]?key|authorization|auth[_-]pw|cookie/i';
 
     private const FINGERPRINT = '/\Asha256:[0-9a-f]{12}\z/';
+
+    /**
+     * A record is read this far. Monolog's formatters stop at 1000 items of one array, but
+     * objects that hold each other in public properties are read once for every path to them.
+     */
+    private const MAX_VALUES = 10000;
+
+    /**
+     * How many values of the record in hand have been read.
+     */
+    private int $values_read = 0;
 
     public function __invoke(LogRecord $record): LogRecord
     {
@@ -56,6 +70,7 @@ class RedactingLogProcessor implements ProcessorInterface
 
     protected function redact(LogRecord $record): LogRecord
     {
+        $this->values_read = 0;
         return $record->with(
             message: LogRedaction::redactSecrets($record->message),
             context: $this->redactArray($record->context, 0),
@@ -67,6 +82,10 @@ class RedactingLogProcessor implements ProcessorInterface
     {
         $redacted = [];
         foreach ($values as $name => $value) {
+            if (++$this->values_read > self::MAX_VALUES) {
+                $redacted['...'] = sprintf('record too large: only its first %d values are written', self::MAX_VALUES);
+                break;
+            }
             $redacted[$name] = $this->redactValue($name, $value, $depth);
         }
         return $redacted;
@@ -105,7 +124,8 @@ class RedactingLogProcessor implements ProcessorInterface
     /**
      * A stand-in for the exception: same class, code, file, line, trace and chain, every message
      * redacted. An array that describes the chain when PHP cannot build one of its classes
-     * without its constructor.
+     * without its constructor, or when a formatter would write one of them through its
+     * jsonSerialize(), which reads what a stand-in built that way does not have.
      */
     private function standIn(\Throwable $error): \Throwable|array
     {
@@ -115,15 +135,27 @@ class RedactingLogProcessor implements ProcessorInterface
         }
         $chain = array_reverse($chain);
 
+        foreach ($chain as $link) {
+            if ($link instanceof \JsonSerializable) return self::describedChain($chain);
+        }
+
         try {
             $stand_in = null;
             foreach ($chain as $link) $stand_in = self::rebuilt($link, $stand_in);
             return $stand_in;
         } catch (\ReflectionException) {
-            $described = null;
-            foreach ($chain as $link) $described = self::described($link, $described);
-            return $described;
+            return self::describedChain($chain);
         }
+    }
+
+    /**
+     * @param \Throwable[] $chain from the first cause to the exception itself
+     */
+    private static function describedChain(array $chain): array
+    {
+        $described = null;
+        foreach ($chain as $link) $described = self::described($link, $described);
+        return $described;
     }
 
     private static function rebuilt(\Throwable $link, ?\Throwable $previous): \Throwable

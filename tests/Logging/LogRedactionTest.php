@@ -3,9 +3,11 @@
 use libs\utils\LogRedaction;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\Request;
 
 /**
- * The cases of base-api-utils' tests/test_log_redaction.py, so both libraries redact the same shapes.
+ * The cases of base-api-utils' tests/test_log_redaction.py, so both libraries redact the same shapes,
+ * and the shapes only the PHP services write.
  */
 final class LogRedactionTest extends TestCase
 {
@@ -158,6 +160,17 @@ final class LogRedactionTest extends TestCase
             ['Access token %s-0123456789abcdef is expired!'],
             ['access token %s-0123456789abcdef does not belongs to client id client-abc'],
             ['PermissionDenied: Access token %s-0123456789abcdef. '],
+            // a credential named in a sentence by another name, as the PHP services write it
+            ['validate client secret %s-0123456789abcdef - provide client secret'],
+            ['createAccessTokenFromRefreshToken refresh_token %s-0123456789abcdef scope openid profile'],
+            ['checkAccessTokenAudience access_token %s-0123456789abcdef current_ip 10.0.0.1'],
+            ['id mux-id-1 secret %s-0123456789abcdef'],
+            ['summit 7 token id mux-id-1 token secret %s-0123456789abcdef mail_to operator@example.com'],
+            // the other headers that carry a credential
+            ['Cookie: openstackid_session=%s; theme=dark'],
+            ['Set-Cookie: openstackid_session=%s; path=/; httponly'],
+            ['{"cookie":["openstackid_session=%s"]}'],
+            ['Php-Auth-Pw: %s'],
             // names that only contain the word
             ['service_token=%s'],
             ['"accessToken": "%s"'],
@@ -165,6 +178,11 @@ final class LogRedactionTest extends TestCase
             // a value that only begins like a fingerprint
             ['token=sha256:2e6a931d428f%s'],
             ['token=sha256:2e6a931d428f-%s'],
+            // a fingerprint with something after it
+            ['token=sha256:2e6a931d428f,%s'],
+            ['token=sha256:2e6a931d428f;%s'],
+            ['token="sha256:2e6a931d428f %s"'],
+            ["{'token': 'sha256:2e6a931d428f,%s'}"],
         ];
     }
 
@@ -192,6 +210,8 @@ final class LogRedactionTest extends TestCase
             ['Access token 0123456789abcdefghijklmnop is expired!', 'is expired!'],
             ["Authorization: Digest username=\"u\", response=\"r\"\nnext line", 'next line'],
             ["password='a quote that never closes\nnext line", 'next line'],
+            ["Cookie: a=secret; b=c\r\nAccept: application/json", 'Accept: application/json'],
+            ['id mux-id-1 secret 0123456789abcdefghijklmnop', 'id mux-id-1 secret '],
         ];
     }
 
@@ -303,6 +323,14 @@ final class LogRedactionTest extends TestCase
             // The way summit-api names a token in a sentence.
             ['AccessTokenService::get token sha256:2e6a931d428f'],
             ['text that is not UTF-8: ' . "\xC3\x28 \xFF\xFE"],
+            // A fingerprint followed by what closes a sentence or a structure.
+            ['AccessTokenService::get token=sha256:2e6a931d428f, client_id=client-abc'],
+            ['introspected (token=sha256:2e6a931d428f).'],
+            ['{"token":"sha256:2e6a931d428f"}'],
+            // A credential's name followed by a word.
+            ['the client secret is not set'],
+            ['password authentication failed for user operator'],
+            ['the cookie was not sent'],
         ];
     }
 
@@ -318,6 +346,39 @@ final class LogRedactionTest extends TestCase
 
         $this->assertStringNotContainsString(self::TOKEN, $redacted);
         $this->assertStringContainsString("\xFF\xFE", $redacted);
+    }
+
+    public function testTheHeadersOfARequestWrittenAsTextKeepNoCredential(): void
+    {
+        // Log::debug($request->headers->__toString()), as the bearer token middleware of the services writes them
+        $basic = base64_encode('operator:' . self::TOKEN);
+        $request = Request::create('https://api.example.com/api/v1/summits/all', 'GET', server: [
+            'HTTP_AUTHORIZATION' => 'Basic ' . $basic,
+            'PHP_AUTH_USER'      => 'operator',
+            'PHP_AUTH_PW'        => self::TOKEN,
+            'HTTP_COOKIE'        => 'openstackid_session=' . self::TOKEN . '; theme=dark',
+            'HTTP_ACCEPT'        => 'application/json',
+        ]);
+
+        $redacted = LogRedaction::redactSecrets($request->headers->__toString());
+
+        $this->assertSame([], self::leaks(self::TOKEN, $redacted), $redacted);
+        $this->assertSame([], self::leaks($basic, $redacted), $redacted);
+        $this->assertStringContainsString('application/json', $redacted);
+        $this->assertStringContainsString('operator', $redacted);
+    }
+
+    public function testATextPcreGivesUpOnIsReplacedWhole(): void
+    {
+        // with the JIT or without it: a limit no text fits in
+        $limit = ini_set('pcre.backtrack_limit', '1');
+        try {
+            $redacted = LogRedaction::redactSecrets('GET /x?access_token=' . self::TOKEN . ' answered 200');
+        } finally {
+            ini_set('pcre.backtrack_limit', $limit);
+        }
+
+        $this->assertSame(LogRedaction::REDACTED . ' (redaction failed: Backtrack limit exhausted)', $redacted);
     }
 
     public function testAnExceptionIsAccepted(): void
