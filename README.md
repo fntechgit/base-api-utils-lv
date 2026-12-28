@@ -241,8 +241,10 @@ queue increments the attempts of the copy it reserves, and putting that copy bac
 When the setup fails, the worker pops nothing, so the jobs keep their attempts. It sleeps `--sleep`
 seconds, as on an empty queue, and tries the setup again, so it is back as soon as the database is.
 It reports the first failure of a run and logs the others as warnings, so a database outage is
-reported once per worker, not every `--sleep` seconds. The setup also runs on the loops that find no
-job: an idle worker sends one `SELECT 1` every `--sleep` seconds.
+reported once per worker, not every `--sleep` seconds. With `--stop-when-empty`, a failed setup ends
+the run as an empty queue does: nothing was popped, so the pending jobs keep their attempts for the
+next run. The setup also runs on the loops that find no job: an idle worker sends one `SELECT 1` every
+`--sleep` seconds.
 
 The ping only covers a job that is popped right after it. Keep the Redis queue's `block_for` at `null`,
 its default (the database and RabbitMQ queues do not block either): a pop that waits for a job, as
