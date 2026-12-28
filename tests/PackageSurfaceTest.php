@@ -55,6 +55,10 @@ final class PackageSurfaceTest extends TestCase
             'libs\utils\JsonUtils',
             'libs\utils\HTMLCleaner',
             'Libs\Utils\Doctrine\EscapingQuoteStrategy',
+            // log redaction
+            'libs\utils\LogRedaction',
+            'libs\utils\RedactingLogProcessor',
+            'libs\utils\RedactingLogTap',
             // transactions
             'libs\utils\ITransactionService',
             'services\utils\DoctrineTransactionService',
