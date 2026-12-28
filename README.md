@@ -242,6 +242,11 @@ When the setup fails, the worker reports the error, pops nothing and stops with 
 process supervisor starts a clean one, and the jobs keep their attempts. The setup also runs on the
 loops that find no job: an idle worker sends one `SELECT 1` every `--sleep` seconds.
 
+The ping only covers a job that is popped right after it. Keep the Redis queue's `block_for` at `null`,
+its default (the database and RabbitMQ queues do not block either): a pop that waits for a job, as
+`block_for => 0` does with no limit, can outlast `wait_timeout`, and the job it brings then runs on a
+dropped connection.
+
 The worker logs the name of each job, never its payload, which can carry personal data.
 
 The provider is not auto-discovered. Register it, and name the entity manager the jobs use:

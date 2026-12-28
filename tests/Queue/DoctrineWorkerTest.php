@@ -1,5 +1,6 @@
 <?php namespace Tests\Queue;
 
+use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\Persistence\ManagerRegistry;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Database\Schema\Blueprint;
@@ -137,6 +138,55 @@ final class DoctrineWorkerTest extends TestCase
                 throw new RuntimeException('entity manager is not usable');
             }
         };
+    }
+
+    /**
+     * A database that drops the connections it opened and refuses new ones when the test says so. The connection
+     * starts open, as it is in a worker that already ran a job.
+     */
+    private function droppableDatabase(): DroppableConnections
+    {
+        $server = new DroppableConnections();
+        $this->registry = new TestManagerRegistry(['driver' => 'pdo_sqlite', 'memory' => true], [$server]);
+        $this->app->instance(ManagerRegistry::class, $this->registry);
+        $this->registry->getManager(TestManagerRegistry::Name)->getConnection()->executeQuery('SELECT 1');
+        return $server;
+    }
+
+    public function testReconnectsBeforeTheJobWhenTheDatabaseDroppedTheConnection(): void
+    {
+        $server = $this->droppableDatabase();
+        $server->dropOpenConnections();
+        $this->push(new RecordingJob());
+
+        $this->app->make(DoctrineWorker::class)->runNextJob(self::QueueConnection, 'default', $this->workerOptions());
+
+        $this->assertSame(1, RecordingJob::$runs);
+        $this->assertTrue(RecordingJob::$databaseAnsweredWhenRun, 'the job must run on a live connection');
+        $this->assertSame(2, $server->connects, 'the worker must open a new connection');
+        $this->assertSame([], $this->jobs());
+    }
+
+    public function testStopsWithoutReservingAJobWhenTheDatabaseRefusesToReconnect(): void
+    {
+        Exceptions::fake();
+        $server = $this->droppableDatabase();
+        $server->dropOpenConnections();
+        $server->refuseConnections = true;
+        $this->push(new RecordingJob());
+        $worker = $this->app->make(DoctrineWorker::class);
+
+        $status = $worker->daemon(self::QueueConnection, 'default', $this->workerOptions());
+
+        $this->assertSame(Worker::EXIT_SUCCESS, $status);
+        $this->assertTrue($worker->shouldQuit, 'the worker must stop so it is restarted clean');
+        Exceptions::assertReported(fn(DriverException $e) => str_contains($e->getMessage(), 'Connection refused'));
+        $this->assertSame(0, RecordingJob::$runs);
+        $jobs = $this->jobs();
+        $this->assertCount(1, $jobs);
+        $this->assertSame(0, (int)$jobs[0]->attempts, 'the job must keep its attempts');
+        $this->assertNull($jobs[0]->reserved_at, 'the job must not be reserved');
+        $this->assertSame(0, $this->failedJobs());
     }
 
     public function testDoesNotReserveAJobWhenTheSetupFailsAndRunsItOnceTheSetupWorks(): void
