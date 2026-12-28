@@ -280,7 +280,7 @@ Log::warning(LogRedaction::redactSecrets($ex->getMessage()));
   email, the scopes and the IDP's `error_description` (OpenStackID writes the refused token into it) are
   left out, and so is any field added later.
 - `redactSecrets($text)` replaces the credentials it can recognise: `name=value`, `name: value` and
-  `"name": "value"` where the name holds `token`, `secret`, `password`, `passwd`, `api_key` or `auth-pw`
+  `"name": "value"` where the name holds `token`, `secret`, `password`, `passwd`, `api_key`, `private_key` or `auth-pw`
   (`Php-Auth-Pw`); the same inside an encoded URL (`access_token%3D...`); the `Authorization` header
   (Bearer, Basic, Digest); the `Cookie` and `Set-Cookie` headers, to the end of the line;
   `Bearer <token>` on its own; a long value after such a name in a sentence

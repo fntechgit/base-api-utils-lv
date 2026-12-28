@@ -125,11 +125,11 @@ final class LogRedaction
         if (!is_null(self::$steps)) return self::$steps;
 
         // A name is a credential's when it holds one of these words: access_token, client_secret,
-        // service_token, accessToken, api_key. The name is a whole word, taken in one piece: the
-        // second lookahead captures it and the back-reference repeats it, so a match that fails
-        // after the name does not try the name again one character shorter. auth-pw is the header
-        // PHP gives the password of a Basic authorization in (Php-Auth-Pw, PHP_AUTH_PW).
-        $credential = '(?:token|secret|password|passwd|api[_-]?key|auth[_-]pw)';
+        // service_token, accessToken, api_key, private_key. The name is a whole word, taken in one
+        // piece: the second lookahead captures it and the back-reference repeats it, so a match
+        // that fails after the name does not try the name again one character shorter. auth-pw is
+        // the header PHP gives the password of a Basic authorization in (Php-Auth-Pw, PHP_AUTH_PW).
+        $credential = '(?:token|secret|password|passwd|(?:api|private)[_-]?key|auth[_-]pw)';
         $name = '(?<![\w-])(?=[\w-]*?' . $credential . ')(?=(?P<word>[\w-]+))(?P=word)';
 
         // name=value, name: value, "name": "value", 'name': b'value'. A quoted value ends at the

@@ -165,6 +165,7 @@ final class RedactingLogProcessorTest extends TestCase
             'access_token'  => ['access_token', self::TOKEN],
             'client_secret' => ['client_secret', self::TOKEN],
             'api_key'       => ['api_key', self::TOKEN],
+            'private_key'   => ['private_key', self::TOKEN],
             'accessToken'   => ['accessToken', self::TOKEN],
             'Authorization' => ['Authorization', 'Basic ' . self::TOKEN],
             'an object'     => ['service_token', $object],

@@ -181,6 +181,9 @@ final class LogRedactionTest extends TestCase
             ['service_token=%s'],
             ['"accessToken": "%s"'],
             ['api_key=%s'],
+            ['private_key=%s'],
+            // the way summit-api writes the signing key Mux answers with
+            ['SummitService::generateMUXPrivateKey summit 7 key {"id":"mux-key-1","private_key":"%s"}'],
             // a value that only begins like a fingerprint
             ['token=sha256:2e6a931d428f%s'],
             ['token=sha256:2e6a931d428f-%s'],
@@ -340,6 +343,8 @@ final class LogRedactionTest extends TestCase
             ['the client secret is not set'],
             ['password authentication failed for user operator'],
             ['the cookie was not sent'],
+            // A key that is not a credential.
+            ['signing key mux-key-1 public_key=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA'],
         ];
     }
 

@@ -39,7 +39,7 @@ class RedactingLogProcessor implements ProcessorInterface
     /**
      * A value under a name that holds one of these is a credential, whatever it looks like.
      */
-    private const CREDENTIAL_NAME = '/token|secret|password|passwd|api[_-]?key|authorization|auth[_-]pw|cookie/i';
+    private const CREDENTIAL_NAME = '/token|secret|password|passwd|(?:api|private)[_-]?key|authorization|auth[_-]pw|cookie/i';
 
     private const FINGERPRINT = '/\Asha256:[0-9a-f]{12}\z/';
 
