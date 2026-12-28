@@ -166,6 +166,12 @@ final class LogRedactionTest extends TestCase
             ['checkAccessTokenAudience access_token %s-0123456789abcdef current_ip 10.0.0.1'],
             ['id mux-id-1 secret %s-0123456789abcdef'],
             ['summit 7 token id mux-id-1 token secret %s-0123456789abcdef mail_to operator@example.com'],
+            // a name of twenty characters or more, right after another name
+            ['createAccessTokenFromRefreshToken service_refresh_token %s-0123456789abcdef scope openid'],
+            // a value in a sentence that holds a character a token never has
+            ['validate client secret 0123456789abcdefghij:%s - provide client secret'],
+            ['setPassword password 0123456789abcdefghij@%s'],
+            ['createAccessTokenFromRefreshToken refresh_token 0123456789abcdefghij%%2B%s scope openid'],
             // the other headers that carry a credential
             ['Cookie: openstackid_session=%s; theme=dark'],
             ['Set-Cookie: openstackid_session=%s; path=/; httponly'],
@@ -212,6 +218,9 @@ final class LogRedactionTest extends TestCase
             ["password='a quote that never closes\nnext line", 'next line'],
             ["Cookie: a=secret; b=c\r\nAccept: application/json", 'Accept: application/json'],
             ['id mux-id-1 secret 0123456789abcdefghijklmnop', 'id mux-id-1 secret '],
+            ['Access token 0123456789abcdefghijklmnop, then the next one', ', then the next one'],
+            ['{"message":"refresh token 0123456789abcdefghijklmnop\\"","status":401}', '\\"","status":401}'],
+            ['createAccessTokenFromRefreshToken refresh_token 0123456789abcdefghijklmnop scope openid', 'createAccessTokenFromRefreshToken refresh_token '],
         ];
     }
 

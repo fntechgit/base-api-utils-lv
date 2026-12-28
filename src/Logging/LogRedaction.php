@@ -129,7 +129,8 @@ final class LogRedaction
         // second lookahead captures it and the back-reference repeats it, so a match that fails
         // after the name does not try the name again one character shorter. auth-pw is the header
         // PHP gives the password of a Basic authorization in (Php-Auth-Pw, PHP_AUTH_PW).
-        $name = '(?<![\w-])(?=[\w-]*?(?:token|secret|password|passwd|api[_-]?key|auth[_-]pw))(?=(?P<word>[\w-]+))(?P=word)';
+        $credential = '(?:token|secret|password|passwd|api[_-]?key|auth[_-]pw)';
+        $name = '(?<![\w-])(?=[\w-]*?' . $credential . ')(?=(?P<word>[\w-]+))(?P=word)';
 
         // name=value, name: value, "name": "value", 'name': b'value'. A quoted value ends at the
         // quote it began with, whatever it holds; backslashes before a quote are JSON inside a
@@ -162,8 +163,12 @@ final class LogRedaction
         $bearer = '`\b(bearer\s+)[A-Za-z0-9\-._~+/]{12,}=*`i';
         // "Access token <token> is expired!", "client secret <secret>": a credential named in a
         // sentence, as the PHP services write it. The length keeps "token revoked" and a
-        // fingerprint (sha256:...) as they are.
-        $credential_in_a_sentence = '`(' . $name . '\s+)[A-Za-z0-9\-._~+/]{20,}=*`i';
+        // fingerprint (sha256:...) as they are. After its first twenty characters the value runs
+        // to the next space, quote or closing punctuation, whatever it holds. A second name of
+        // twenty characters or more ("refresh_token service_refresh_token <token>") goes with
+        // the value: alone it would be taken for it, and the token after it would be left.
+        $named_again = '(?:(?=[\w-]*?' . $credential . ')[\w-]{20,}\s+)?';
+        $credential_in_a_sentence = '`(' . $name . '\s+)' . $named_again . '[A-Za-z0-9\-._~+/]{20,}[^\s"\'<>,;)}\]\\\\]*`i';
         // Cookie: a=b; c=d and Set-Cookie: every cookie, to the end of the line.
         $cookie = '`\b((?:set-)?cookie\\\\*["\']?\s*[:=]\s*)[^\r\n]+`i';
         // scheme://user:password@host. The user may be empty (redis://:password@host), and the

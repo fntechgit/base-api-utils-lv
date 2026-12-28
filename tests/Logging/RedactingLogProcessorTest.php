@@ -392,6 +392,46 @@ final class RedactingLogProcessorTest extends TestCase
         $this->assertSame($context, self::redact(self::record(context: $context))->context);
     }
 
+    /**
+     * An object that writes to the log while it is read for the log, as the logger hands both records
+     * to the same processor.
+     */
+    private static function logsWhenRead(RedactingLogProcessor $processor, array $nested_context): \JsonSerializable
+    {
+        return new class($processor, $nested_context) implements \JsonSerializable {
+            public function __construct(private readonly RedactingLogProcessor $processor, private readonly array $nested_context)
+            {
+            }
+
+            public function jsonSerialize(): array
+            {
+                $nested = new LogRecord(new \DateTimeImmutable('2026-01-02 03:04:05'), 'app', Level::Debug, 'nested', $this->nested_context);
+                ($this->processor)($nested);
+                return ['id' => 7];
+            }
+        };
+    }
+
+    public function testALogCallMadeWhileAValueIsReadTakesNothingFromTheRecord(): void
+    {
+        $processor = new RedactingLogProcessor();
+        $context = ['read' => self::logsWhenRead($processor, ['ids' => range(1, 9_999)]), 'status_code' => 200, 'other' => 'kept'];
+
+        $redacted = $processor(self::record(context: $context));
+
+        $this->assertSame(['read' => ['id' => 7], 'status_code' => 200, 'other' => 'kept'], $redacted->context);
+    }
+
+    public function testALogCallMadeWhileAValueIsReadGivesTheRecordNoMoreValues(): void
+    {
+        $processor = new RedactingLogProcessor();
+        $context = ['ids' => range(1, 6_000), 'read' => self::logsWhenRead($processor, ['a' => 1]), 'more' => range(1, 6_000)];
+
+        $redacted = $processor(self::record(context: $context));
+
+        $this->assertSame('record too large: only its first 10000 values are written', $redacted->context['more']['...'] ?? null);
+    }
+
     public function testObjectsThatHoldEachOtherAreCutAndNotFollowedForEver(): void
     {
         // public properties that lead back to the object: every path through them is another copy

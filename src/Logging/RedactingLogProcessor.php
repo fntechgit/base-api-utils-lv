@@ -70,12 +70,19 @@ class RedactingLogProcessor implements ProcessorInterface
 
     protected function redact(LogRecord $record): LogRecord
     {
+        // a value that writes to the log while it is read comes back through here: the count of
+        // the record being written is put back when the inner one is done
+        $outer_values_read = $this->values_read;
         $this->values_read = 0;
-        return $record->with(
-            message: LogRedaction::redactSecrets($record->message),
-            context: $this->redactArray($record->context, 0),
-            extra: $this->redactArray($record->extra, 0),
-        );
+        try {
+            return $record->with(
+                message: LogRedaction::redactSecrets($record->message),
+                context: $this->redactArray($record->context, 0),
+                extra: $this->redactArray($record->extra, 0),
+            );
+        } finally {
+            $this->values_read = $outer_values_read;
+        }
     }
 
     private function redactArray(array $values, int $depth): array
