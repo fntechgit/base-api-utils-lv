@@ -3,6 +3,7 @@
 use Doctrine\Persistence\ManagerRegistry;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Queue\InteractsWithQueue;
 use Tests\Transactions\TestManagerRegistry;
 use Throwable;
 
@@ -11,9 +12,10 @@ use Throwable;
  */
 final class RecordingJob implements ShouldQueue
 {
-    use Queueable;
+    use InteractsWithQueue, Queueable;
 
     public static int $runs = 0;
+    public static ?int $attemptsWhenRun = null;
     public static ?int $managedEntitiesWhenRun = null;
     public static ?bool $entityManagerOpenWhenRun = null;
     public static ?bool $databaseAnsweredWhenRun = null;
@@ -27,6 +29,7 @@ final class RecordingJob implements ShouldQueue
     public static function reset(): void
     {
         self::$runs = 0;
+        self::$attemptsWhenRun = null;
         self::$managedEntitiesWhenRun = null;
         self::$entityManagerOpenWhenRun = null;
         self::$databaseAnsweredWhenRun = null;
@@ -35,7 +38,8 @@ final class RecordingJob implements ShouldQueue
     public function handle(ManagerRegistry $registry): void
     {
         self::$runs++;
-        $em = $registry->getManager(TestManagerRegistry::Name);
+        self::$attemptsWhenRun = $this->attempts();
+        $em =$registry->getManager(TestManagerRegistry::Name);
         self::$entityManagerOpenWhenRun = $em->isOpen();
         self::$managedEntitiesWhenRun = array_sum(array_map('count', $em->getUnitOfWork()->getIdentityMap()));
         $connection = $em->getConnection();

@@ -118,11 +118,14 @@ final class DoctrineWorkerTest extends TestCase
     }
 
     /**
-     * A worker whose setup fails, as when the database is down: counts how many times it tried.
+     * A worker whose setup fails on the given tries, as when the database is down, and works on the others. It
+     * counts how many times it tried.
+     *
+     * @param int[] $failingSetups the tries that fail, counted from 1
      */
-    private function workerWithAFailingSetup(): DoctrineWorker
+    private function workerWhoseSetupFailsOn(array $failingSetups): DoctrineWorker
     {
-        return new class(
+        $worker = new class(
             $this->app['queue'],
             $this->app['events'],
             $this->app[ExceptionHandler::class],
@@ -131,13 +134,37 @@ final class DoctrineWorkerTest extends TestCase
             TestManagerRegistry::Name
         ) extends DoctrineWorker {
             public int $setups = 0;
+            /** @var int[] */
+            public array $failingSetups = [];
 
             protected function prepareEntityManager(): void
             {
                 $this->setups++;
-                throw new RuntimeException('entity manager is not usable');
+                if (in_array($this->setups, $this->failingSetups, true)) {
+                    throw new RuntimeException('entity manager is not usable');
+                }
+                parent::prepareEntityManager();
             }
         };
+        $worker->failingSetups = $failingSetups;
+        return $worker;
+    }
+
+    /**
+     * Runs doctrine:queue:work until it ran the given number of jobs. The command writes the jobs that fail to the
+     * failed_jobs table, which the worker alone does not.
+     */
+    private function work(int $jobs): int
+    {
+        return Artisan::call('doctrine:queue:work', [
+            'connection' => self::QueueConnection,
+            '--max-jobs' => $jobs,
+            '--sleep' => 0,
+            '--timeout' => 0,
+            '--memory' => 1024,
+            // a worker that never stops would end the test here instead of hanging it
+            '--max-time' => 10,
+        ]);
     }
 
     /**
@@ -167,79 +194,76 @@ final class DoctrineWorkerTest extends TestCase
         $this->assertSame([], $this->jobs());
     }
 
-    public function testStopsWithoutReservingAJobWhenTheDatabaseRefusesToReconnect(): void
+    public function testKeepsTheJobPendingWhileTheDatabaseRefusesToReconnectAndRunsItOnceItIsBack(): void
     {
         Exceptions::fake();
         $server = $this->droppableDatabase();
         $server->dropOpenConnections();
-        $server->refuseConnections = true;
+        // the reconnect of the first loop, then the ping and the reconnect of the second: the third loop connects
+        $server->refusals = 3;
         $this->push(new RecordingJob());
-        $worker = $this->app->make(DoctrineWorker::class);
 
-        $status = $worker->daemon(self::QueueConnection, 'default', $this->workerOptions());
+        $status = $this->work(1);
 
-        $this->assertSame(Worker::EXIT_SUCCESS, $status);
-        $this->assertTrue($worker->shouldQuit, 'the worker must stop so it is restarted clean');
-        Exceptions::assertReported(fn(DriverException $e) => str_contains($e->getMessage(), 'Connection refused'));
-        $this->assertSame(0, RecordingJob::$runs);
-        $jobs = $this->jobs();
-        $this->assertCount(1, $jobs);
-        $this->assertSame(0, (int)$jobs[0]->attempts, 'the job must keep its attempts');
-        $this->assertNull($jobs[0]->reserved_at, 'the job must not be reserved');
+        $this->assertSame(0, $status);
+        $this->assertSame(0, $server->refusals, 'the worker must keep trying to connect');
+        $this->assertSame(1, RecordingJob::$runs);
+        $this->assertSame(1, RecordingJob::$attemptsWhenRun, 'the job must run on its first attempt');
+        $this->assertTrue(RecordingJob::$databaseAnsweredWhenRun, 'the job must run on a live connection');
         $this->assertSame(0, $this->failedJobs());
+        Exceptions::assertReportedCount(1);
+        Exceptions::assertReported(fn(DriverException $e) => str_contains($e->getMessage(), 'Connection refused'));
     }
 
-    public function testDoesNotReserveAJobWhenTheSetupFailsAndRunsItOnceTheSetupWorks(): void
+    public function testDoesNotReserveAJobWhileTheSetupFailsAndRunsItOnItsFirstAttemptOnceTheSetupWorks(): void
     {
         Exceptions::fake();
         $this->push(new RecordingJob());
-        $worker = $this->workerWithAFailingSetup();
+        $worker = $this->workerWhoseSetupFailsOn([1, 2]);
 
-        $status = $worker->daemon(self::QueueConnection, 'default', $this->workerOptions());
+        $worker->runNextJob(self::QueueConnection, 'default', $this->workerOptions());
 
-        $this->assertSame(Worker::EXIT_SUCCESS, $status);
-        $this->assertTrue($worker->shouldQuit, 'the worker must stop so it is restarted clean');
-        $this->assertSame(1, $worker->setups, 'the worker must stop after the first failed setup');
-        Exceptions::assertReported(fn(RuntimeException $e) => $e->getMessage() === 'entity manager is not usable');
+        $this->assertFalse($worker->shouldQuit, 'a failed setup must not stop the worker');
         $this->assertSame(0, RecordingJob::$runs);
         $jobs = $this->jobs();
         $this->assertCount(1, $jobs);
         $this->assertSame(0, (int)$jobs[0]->attempts, 'the job must keep its attempts');
         $this->assertNull($jobs[0]->reserved_at, 'the job must not be reserved');
 
-        // through the command, which writes the jobs that fail to the failed_jobs table
-        $status = Artisan::call('doctrine:queue:work', [
-            'connection' => self::QueueConnection,
-            '--once' => true,
-            '--sleep' => 0,
-            '--timeout' => 0,
-            '--memory' => 1024,
-        ]);
+        // the same worker, through the command
+        $this->app->instance(DoctrineWorker::class, $worker);
+        $status = $this->work(1);
 
         $this->assertSame(0, $status);
+        $this->assertSame(3, $worker->setups, 'the worker must try the setup again until it works');
         $this->assertSame(1, RecordingJob::$runs);
+        $this->assertSame(1, RecordingJob::$attemptsWhenRun, 'the job must run on its first attempt');
         $this->assertSame([], $this->jobs());
         $this->assertSame(0, $this->failedJobs(), 'the job must not be marked as failed');
+        Exceptions::assertReportedCount(1);
+        Exceptions::assertReported(fn(RuntimeException $e) => $e->getMessage() === 'entity manager is not usable');
     }
 
-    public function testTheCommandStopsWithExitCodeZeroWhenTheSetupFails(): void
+    public function testReportsTheFirstFailedSetupOfEachRunAndLogsTheOthers(): void
     {
+        Exceptions::fake();
+        Log::spy();
         $this->push(new RecordingJob());
-        $worker = $this->workerWithAFailingSetup();
-        $this->app->instance(DoctrineWorker::class, $worker);
+        $this->push(new RecordingJob());
+        // a run of two failures, the first job, a run of one failure, the second job
+        $worker = $this->workerWhoseSetupFailsOn([1, 2, 4]);
+        $options = $this->workerOptions();
+        $options->maxJobs = 2;
 
-        $status = Artisan::call('doctrine:queue:work', [
-            'connection' => self::QueueConnection,
-            '--sleep' => 0,
-            '--timeout' => 0,
-            '--memory' => 1024,
-            '--max-time' => 10,
-        ]);
+        $status = $worker->daemon(self::QueueConnection, 'default', $options);
 
-        $this->assertSame(0, $status);
-        $this->assertSame(1, $worker->setups);
-        $this->assertSame(0, RecordingJob::$runs);
-        $this->assertSame(0, (int)$this->jobs()[0]->attempts);
+        $this->assertSame(Worker::EXIT_SUCCESS, $status);
+        $this->assertSame(5, $worker->setups);
+        $this->assertSame(2, RecordingJob::$runs);
+        Exceptions::assertReportedCount(2);
+        $setupError = fn(string $message) => str_contains($message, 'DoctrineWorker::getNextJob setup error');
+        Log::shouldHaveReceived('error')->withArgs($setupError)->twice();
+        Log::shouldHaveReceived('warning')->withArgs($setupError)->once();
     }
 
     public function testEmptiesTheUnitOfWorkBeforeTheJobRuns(): void

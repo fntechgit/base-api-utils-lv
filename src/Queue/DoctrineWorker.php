@@ -34,7 +34,7 @@ use Throwable;
  * The setup runs before the job is popped: popping a job already counts an attempt (the redis queue increments the
  * attempts of the copy it reserves), so a job put back after a failed setup would lose an attempt it never used, and
  * a job with $tries = 1 would fail on its next pickup without ever running. When the setup fails, nothing is popped
- * and the worker stops, so the process supervisor starts a clean one.
+ * and the worker tries again on its next loop, so it is back as soon as the database is.
  */
 class DoctrineWorker extends IlluminateWorker
 {
@@ -56,8 +56,14 @@ class DoctrineWorker extends IlluminateWorker
     }
 
     /**
-     * Prepares the entity manager, then pops the next job. When the setup fails nothing is popped: the worker reports
-     * the error and stops (exit code 0), and the jobs keep their attempts.
+     * The setups that failed in a row, so a database outage is reported once instead of on every loop.
+     */
+    private int $failedSetups = 0;
+
+    /**
+     * Prepares the entity manager, then pops the next job. When the setup fails nothing is popped and the jobs keep
+     * their attempts: the worker returns no job, sleeps --sleep seconds as on an empty queue, and tries the setup again.
+     * Only the first failure of a run is reported, the others are logged.
      *
      * @param \Illuminate\Contracts\Queue\Queue $connection
      * @param string $queue
@@ -68,10 +74,19 @@ class DoctrineWorker extends IlluminateWorker
         try {
             $this->prepareEntityManager();
         } catch (Throwable $exception) {
-            Log::error(sprintf("DoctrineWorker::getNextJob setup error %s %s", get_class($exception), $exception->getMessage()));
-            $this->exceptions->report($exception);
-            $this->shouldQuit = true;
+            $this->failedSetups++;
+            if ($this->failedSetups === 1) {
+                Log::error(sprintf("DoctrineWorker::getNextJob setup error %s %s", get_class($exception), $exception->getMessage()));
+                $this->exceptions->report($exception);
+            } else {
+                Log::warning(sprintf("DoctrineWorker::getNextJob setup error (%d in a row) %s %s", $this->failedSetups, get_class($exception), $exception->getMessage()));
+            }
             return null;
+        }
+
+        if ($this->failedSetups > 0) {
+            Log::info(sprintf("DoctrineWorker::getNextJob setup works again after %d failures", $this->failedSetups));
+            $this->failedSetups = 0;
         }
 
         return parent::getNextJob($connection, $queue);
