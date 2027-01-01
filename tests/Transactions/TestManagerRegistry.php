@@ -19,7 +19,10 @@ final class TestManagerRegistry extends AbstractManagerRegistry
 
     private ?EntityManager $em = null;
 
-    public function __construct(private readonly array $params)
+    /**
+     * @param \Doctrine\DBAL\Driver\Middleware[] $middlewares DBAL middlewares of the entity manager's connection
+     */
+    public function __construct(private readonly array $params, private readonly array $middlewares = [])
     {
         // doctrine/persistence 4.0 still takes the proxy interface name, 4.1 dropped it (and ignores the extra argument)
         parent::__construct('test', [self::Name => self::Name], [self::Name => self::Name], self::Name, self::Name, Proxy::class);
@@ -74,6 +77,7 @@ final class TestManagerRegistry extends AbstractManagerRegistry
     private function build(): EntityManager
     {
         $config = ORMSetup::createAttributeMetadataConfiguration([__DIR__ . '/Entities'], true);
+        $config->setMiddlewares($this->middlewares);
         $connection = DriverManager::getConnection($this->params, $config);
         return new EntityManager($connection, $config);
     }
