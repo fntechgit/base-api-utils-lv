@@ -215,6 +215,27 @@ final class DoctrineWorkerTest extends TestCase
         Exceptions::assertReported(fn(DriverException $e) => str_contains($e->getMessage(), 'Connection refused'));
     }
 
+    public function testDoesNotReserveAJobOnANewConnectionThatRefusesQueries(): void
+    {
+        Exceptions::fake();
+        $server = $this->droppableDatabase();
+        $server->dropOpenConnections();
+        // the database accepts the reconnect of the first loop and refuses its queries
+        $server->unusable = 1;
+        $this->push(new RecordingJob());
+
+        $status = $this->work(1);
+
+        $this->assertSame(0, $status);
+        $this->assertSame(0, $server->unusable, 'the worker must reconnect');
+        $this->assertSame(1, RecordingJob::$runs);
+        $this->assertSame(1, RecordingJob::$attemptsWhenRun, 'the job must run on its first attempt');
+        $this->assertTrue(RecordingJob::$databaseAnsweredWhenRun, 'the job must run on a live connection');
+        $this->assertSame(0, $this->failedJobs());
+        Exceptions::assertReportedCount(1);
+        Exceptions::assertReported(fn(DriverException $e) => str_contains($e->getMessage(), 'MySQL server has gone away'));
+    }
+
     public function testDoesNotReserveAJobWhileTheSetupFailsAndRunsItOnItsFirstAttemptOnceTheSetupWorks(): void
     {
         Exceptions::fake();

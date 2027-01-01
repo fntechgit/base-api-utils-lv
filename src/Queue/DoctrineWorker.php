@@ -135,7 +135,8 @@ class DoctrineWorker extends IlluminateWorker
 
     /**
      * mysql closes an idle connection after wait_timeout and a worker is meant to run for days: ping it before each
-     * job and reconnect, otherwise the next query fails with "MySQL server has gone away".
+     * job and reconnect, otherwise the next query fails with "MySQL server has gone away". The new connection is pinged
+     * too: a server that accepts the connection and refuses its queries must not count as a working setup.
      */
     private function ensureDatabaseConnectionIsOpen(Connection $con): void
     {
@@ -144,7 +145,8 @@ class DoctrineWorker extends IlluminateWorker
         } catch (Throwable $ex) {
             Log::warning(sprintf("DoctrineWorker::ensureDatabaseConnectionIsOpen ping failed %s, reconnecting", $ex->getMessage()));
             $con->close();
-            $con->connect();
+            // the ping opens a new connection and proves that it answers
+            $con->executeQuery($con->getDatabasePlatform()->getDummySelectSQL());
         }
     }
 }

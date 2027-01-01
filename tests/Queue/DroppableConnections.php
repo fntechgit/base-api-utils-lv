@@ -11,13 +11,16 @@ use Doctrine\DBAL\Driver\Statement;
 
 /**
  * A DBAL middleware that plays the database server: it drops the connections it opened, as MySQL drops an idle one
- * after wait_timeout, and refuses the next new ones, as a database that is down does until it is back.
+ * after wait_timeout, and refuses the next new ones, as a database that is down does until it is back. It can also
+ * accept a connection and refuse its queries, as a database that is starting does.
  */
 final class DroppableConnections implements Middleware
 {
     public int $connects = 0;
     /** how many of the next connections to refuse */
     public int $refusals = 0;
+    /** how many of the next connections to accept and then refuse every query on */
+    public int $unusable = 0;
 
     /** @var list<object> the open connections, each with a public $dropped flag */
     private array $open = [];
@@ -75,6 +78,11 @@ final class DroppableConnections implements Middleware
                 }
             }
         };
+        if ($this->unusable > 0) {
+            $this->unusable--;
+            $connection->dropped = true;
+            return $connection;
+        }
         $this->open[] = $connection;
         return $connection;
     }

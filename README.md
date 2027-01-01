@@ -229,8 +229,9 @@ a worker that is safe to use with Doctrine. A worker is one long-lived process w
 entity manager. Before it reserves each job, the worker:
 
 - opens a new entity manager when the current one is closed (a failed flush closes it);
-- pings the database and reconnects when the connection was dropped (MySQL closes an idle connection
-  after `wait_timeout`);
+- pings the database and, when the connection was dropped (MySQL closes an idle connection after
+  `wait_timeout`), reconnects and pings again, so a server that accepts the connection and refuses its
+  queries counts as a failed setup;
 - clears the entity manager, so no entity stays managed from one job to the next.
 
 It also runs the reset `queue:work` runs between jobs (scoped instances, resolved facades, the shared log
