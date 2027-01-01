@@ -48,7 +48,7 @@ class DoctrineWorkerServiceProvider extends ServiceProvider
                 }
 
                 // the reset Laravel gives queue:work between jobs, read from its worker so it follows the installed
-                // Laravel version (13 also forgets the sticky connections)
+                // Laravel version (13 can also forget the sticky connections, when Worker::$flushStickyConnections is on)
                 $resetScope = (fn() => $this->resetScope)->call($app->make('queue.worker'));
 
                 return new DoctrineWorker(
