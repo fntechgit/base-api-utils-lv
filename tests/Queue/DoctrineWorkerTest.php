@@ -322,6 +322,20 @@ final class DoctrineWorkerTest extends TestCase
         }
     }
 
+    public function testKeepsRunningWhenThePayloadNamesNoJob(): void
+    {
+        Exceptions::fake();
+        // a message that names no job, as summit-api's MQ jobs give for an unknown routing key, ahead of a good one
+        $this->app['queue']->connection(self::QueueConnection)->pushRaw('{}');
+        $this->push(new RecordingJob());
+
+        $status = $this->work(2);
+
+        $this->assertSame(0, $status);
+        $this->assertSame(1, RecordingJob::$runs, 'the job behind the bad message must run');
+        $this->assertSame([], $this->jobs(), 'the bad message must not stay in the queue');
+    }
+
     public function testTheCommandKeepsTheOptionsOfQueueWork(): void
     {
         $status = Artisan::call('help', ['command_name' => 'doctrine:queue:work']);

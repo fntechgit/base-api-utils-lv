@@ -98,8 +98,12 @@ class DoctrineWorker extends IlluminateWorker
      */
     protected function runJob($job, $connectionName, WorkerOptions $options)
     {
-        // only the job name: the payload of a job can carry personal data (emails, one time codes)
-        Log::debug(sprintf("DoctrineWorker::runJob %s connectionName %s", $job->resolveName(), $connectionName));
+        try {
+            // only the job name: the payload of a job can carry personal data (emails, one time codes)
+            Log::debug(sprintf("DoctrineWorker::runJob %s connectionName %s", $job->resolveName(), $connectionName));
+        } catch (Throwable) {
+            // the payload names no job: the parent worker reports it and fails or releases the job
+        }
 
         return parent::runJob($job, $connectionName, $options);
     }
