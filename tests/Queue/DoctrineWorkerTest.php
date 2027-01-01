@@ -356,4 +356,14 @@ final class DoctrineWorkerTest extends TestCase
 
         $this->app->make(DoctrineWorker::class);
     }
+
+    public function testTheWorkerRefusesAnEntityManagerTheRegistryDoesNotHave(): void
+    {
+        $this->app['config']->set(DoctrineWorkerServiceProvider::ManagerConfigKey, 'modle');
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(DoctrineWorkerServiceProvider::ManagerConfigKey . ' names the entity manager modle');
+
+        $this->app->make(DoctrineWorker::class);
+    }
 }

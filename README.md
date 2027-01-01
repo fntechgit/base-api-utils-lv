@@ -269,7 +269,9 @@ The provider is not auto-discovered. Register it, and name the entity manager th
 ```
 
 Without `queue.doctrine_worker.manager` the worker does not start (an `InvalidArgumentException` names
-the key): the default manager of the registry is not always the one the jobs use.
+the key): the default manager of the registry is not always the one the jobs use. It does not start
+either with a name the registry does not have (a typo): that setup would fail on every loop, and the
+worker would run without ever popping a job.
 
 ## Utils
 

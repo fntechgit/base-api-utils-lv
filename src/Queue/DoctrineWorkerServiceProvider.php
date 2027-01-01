@@ -39,6 +39,14 @@ class DoctrineWorkerServiceProvider extends ServiceProvider
                     );
                 }
 
+                // a name the registry does not have would fail every setup: the worker would run and pop nothing
+                $registry = $app[ManagerRegistry::class];
+                if (!array_key_exists($manager, $registry->getManagerNames())) {
+                    throw new InvalidArgumentException(
+                        sprintf("%s names the entity manager %s, which the registry does not have.", self::ManagerConfigKey, $manager)
+                    );
+                }
+
                 // the reset Laravel gives queue:work between jobs, read from its worker so it follows the installed
                 // Laravel version (13 also forgets the sticky connections)
                 $resetScope = (fn() => $this->resetScope)->call($app->make('queue.worker'));
@@ -48,7 +56,7 @@ class DoctrineWorkerServiceProvider extends ServiceProvider
                     $app['events'],
                     $app[ExceptionHandler::class],
                     fn(): bool => $app->isDownForMaintenance(),
-                    $app[ManagerRegistry::class],
+                    $registry,
                     $manager,
                     $resetScope
                 );
