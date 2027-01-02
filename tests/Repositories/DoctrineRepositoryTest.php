@@ -175,6 +175,8 @@ final class DoctrineRepositoryTest extends TestCase
         $member = new RepoMember(5, 'eve@acme.com', 'Eve', 'Diaz', null);
         $repository->add($member, true);
         $this->assertTrue($this->em()->contains($member));
+        // add() with $sync flushes: the row is in the database before any other flush
+        $this->assertSame(1, $repository->count(['email' => 'eve@acme.com']));
 
         $repository->delete($member);
         $this->em()->flush();
@@ -224,6 +226,9 @@ final class DoctrineRepositoryTest extends TestCase
 
         $this->assertSame(3, $page->getTotal());
         $this->assertSame([1, 2, 4], self::ids($page->getItems()));
+        // a page of 2: Ana's two joined rows must not fill it
+        $first = $repository->getAllByPage(new PagingInfo(1, 2), $filter, OrderParser::parse('+id', ['id']));
+        $this->assertSame([1, 2], self::ids($first->getItems()));
         $this->assertSame(3, $repository->getFastCount($filter));
         $this->assertSame([1, 2, 4], $repository->getAllIdsByPage(new PagingInfo(1, 10), $filter));
     }
@@ -232,6 +237,8 @@ final class DoctrineRepositoryTest extends TestCase
     {
         $repository = $this->repository();
         $filter = FilterParser::parse(['last_name==Diaz'], ['last_name' => ['==']]);
+        // an index the database reads the Diaz rows from with the highest id first: without an ORDER BY they come 3, 1
+        $this->em()->getConnection()->executeStatement('CREATE INDEX repo_member_diaz ON repo_member (last_name, id DESC)');
 
         $this->assertSame([1, 3], $repository->getAllIdsByPage(new PagingInfo(1, 10), $filter));
         $this->assertSame([3], $repository->getAllIdsByPage(new PagingInfo(2, 1), $filter));
