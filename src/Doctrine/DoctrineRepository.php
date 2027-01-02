@@ -89,14 +89,19 @@ abstract class DoctrineRepository extends EntityRepository implements IBaseRepos
     }
 
     /**
-     * Loads the entity with SELECT ... FOR UPDATE: call it inside a transaction.
+     * Reads the entity with SELECT ... FOR UPDATE: call it inside a transaction. An entity that was already
+     * managed is reloaded from the locked row.
+     *
+     * Two things a caller must know. The SELECT also locks the rows Doctrine joins to load the entity (an eager
+     * association, the inverse side of a one-to-one). And an entity that was already managed is returned even
+     * when its row is gone. A repository that needs only its own row locked, or null for a missing row,
+     * overrides this method with a query.
      * @param int $id
-     * @param bool $refresh reload it from the database when it was already managed
      * @return object|null
      */
-    public function getByIdExclusiveLock($id, bool $refresh = false)
+    public function getByIdExclusiveLock($id)
     {
-        return $this->find($id, LockMode::PESSIMISTIC_WRITE, null, $refresh);
+        return $this->find($id, LockMode::PESSIMISTIC_WRITE);
     }
 
     /**

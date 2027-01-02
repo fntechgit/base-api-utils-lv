@@ -37,10 +37,10 @@ interface IBaseRepository
 
     /**
      * @param int $id
-     * @param bool $refresh
-     * @return object|null the entity, read with SELECT ... FOR UPDATE
+     * @return object|null the entity, read with SELECT ... FOR UPDATE and reloaded from the locked row when it
+     * was already managed
      */
-    public function getByIdExclusiveLock($id, bool $refresh = false);
+    public function getByIdExclusiveLock($id);
 
     /**
      * @param object $entity

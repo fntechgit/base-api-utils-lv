@@ -260,6 +260,19 @@ final class DoctrineRepositoryTest extends TestCase
         $repository->getByIdExclusiveLock(2);
     }
 
+    public function testGetByIdExclusiveLockReloadsAManagedEntityFromTheLockedRow(): void
+    {
+        $repository = $this->repository();
+        $member = $repository->getById(3);
+        $this->em()->getConnection()->executeStatement("UPDATE repo_member SET first_name = 'Sid' WHERE id = 3");
+
+        $locked = $this->em()->wrapInTransaction(fn() => $repository->getByIdExclusiveLock(3));
+
+        $this->assertSame($member, $locked);
+        $this->assertSame('Sid', $member->getFirstName());
+        $this->assertNull($this->em()->wrapInTransaction(fn() => $repository->getByIdExclusiveLock(99)));
+    }
+
     /**
      * doctrine/orm 3 has no clear of a single entity class: the repository clears the whole manager.
      */

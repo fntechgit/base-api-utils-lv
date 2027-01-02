@@ -270,7 +270,12 @@ class DoctrineMemberRepository extends DoctrineRepository implements IMemberRepo
 - `applyExtraJoins()` receives the filter and the order, so a repository can join only what they need.
   openstackid's copy received only the query builder: its implementations take the two arguments now.
 - `getByIdRefreshed()` reloads an entity that was already managed. `getByIdExclusiveLock()` reads it with
-  `SELECT ... FOR UPDATE`, and must run inside a transaction.
+  `SELECT ... FOR UPDATE`, and must run inside a transaction. The locked read reloads an entity that was
+  already managed, so the method takes only the id: summit-api's copy had a `$refresh` argument that
+  changed nothing, and its callers drop it. The `SELECT` also locks the rows Doctrine joins to load the
+  entity (an eager association, the inverse side of a one-to-one), and an entity that was already managed
+  is returned even when its row is gone: a repository that needs only its own row locked, or null for a
+  missing row, overrides the method with a query.
 - `clear()` detaches every entity of the entity manager, not only those of the repository: doctrine/orm 3
   removed the clear of a single entity class.
 - The entity interface of the application (`models\utils\IEntity`) stays in the application; the
