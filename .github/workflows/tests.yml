@@ -45,7 +45,8 @@ jobs:
         run: vendor/bin/phpunit
 
   # the transaction service tests again on MySQL: row locks, lock wait timeouts, isolation levels
-  # and what other clients see only exist there
+  # and what other clients see only exist there. The repository tests run there too: the SQL of
+  # their paginated queries is the one the applications send to MySQL
   phpunit-mysql:
     name: Transactions on MySQL
     runs-on: ubuntu-latest
@@ -78,5 +79,5 @@ jobs:
       - name: Install dependencies
         run: composer update --with "orchestra/testbench:^10.0" --no-interaction --no-progress --prefer-dist
 
-      - name: Run transaction tests
-        run: vendor/bin/phpunit tests/Transactions
+      - name: Run transaction and repository tests
+        run: vendor/bin/phpunit tests/Transactions tests/Repositories

@@ -59,6 +59,9 @@ final class PackageSurfaceTest extends TestCase
             'libs\utils\ITransactionService',
             'services\utils\DoctrineTransactionService',
             'services\utils\AmbiguousCommitException',
+            // repositories
+            'Libs\Utils\Doctrine\DoctrineRepository',
+            'models\utils\IBaseRepository',
             // serializers
             'libs\oauth2\IBaseResourceServerContext',
             'Libs\ModelSerializers\AbstractSerializer',
